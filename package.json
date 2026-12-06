@@ -4,9 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite web",
-    "build": "vite build web --outDir ../dist --emptyOutDir",
+    "build": "vite build web --outDir ../dist --emptyOutDir && npm run build:server",
     "keeper": "node scripts/keeper.mjs",
-    "setup": "node scripts/setup-pool.mjs"
+    "setup": "node scripts/setup-pool.mjs",
+    "build:server": "esbuild lib/api-handler.mjs --bundle --platform=node --format=esm --target=node22 --outfile=build/server.bundle.mjs --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\""
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "vite": "^7.0.0",
-    "vite-plugin-node-polyfills": "^0.24.0"
+    "vite-plugin-node-polyfills": "^0.24.0",
+    "esbuild": "^0.25.0"
   }
 }

@@ -4,3 +4,4 @@ node_modules
 *.json.key
 .netlify
 keeper-keypair.json
+build

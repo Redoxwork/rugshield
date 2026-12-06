@@ -1,6 +1,6 @@
 // Local stand-in for the Netlify function: node scripts/dev-api.mjs (port 8787)
 import http from "node:http";
-import handler from "../netlify/functions/api.mjs";
+import { handle as handler } from "../lib/api-handler.mjs";
 http.createServer(async (req, res) => {
   let body = "";
   for await (const c of req) body += c;
