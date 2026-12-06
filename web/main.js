@@ -764,7 +764,7 @@ pl.textContent = PROGRAM_ID.toBase58().slice(0, 6) + "…";
 window.addEventListener("hashchange", route);
 route();
 loadTape();
-setInterval(loadTape, 60_000);
+setInterval(loadTape, 120_000);
 if (localStorage.getItem("rs-wallet") && provider()) {
   provider().connect({ onlyIfTrusted: true }).then(() => connect()).catch(() => {});
 }
