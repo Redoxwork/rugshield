@@ -11,8 +11,8 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 | | |
 |---|---|
 | Program | `Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD` |
-| Pool PDA | seeds `["pool"]` |
-| Test USDC mint | `4MU9r2AQGWyvb3x9kQgw3EXCHv5jmqeGnCkodiHPdaEH` |
+| Pool PDA | seeds `["v2", "pool"]` |
+| Test USDC mint | `DNmBUKWZDjv4fctphoQ1kkFWXks4brtFujxZdJzXiTLk` |
 | Keeper | `4kgYQauxTHCsA2oD1a76DscvrNT66FD9SrVdPQjRcVxH` |
 
 ## How it works
@@ -24,6 +24,23 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 - **Keeper co-signs `buy_cover`** with the CoinGecko price and risk check. The program verifies the trader's holdings onchain.
 - **Rug trigger is checkable onchain**: the keeper writes `below_since` when the price crosses the line, and `trigger_rug` only pays if it's been ≥ 6h.
 - **Devnet copies**: each real mainnet coin gets a "mirror" mint (PDA `["mirror", mainnet_mint]`), so testers can hold the coin while it's priced live from CoinGecko.
+
+## Loopholes closed
+
+| Attack | Fix | Where |
+|---|---|---|
+| Insure the same tokens twice | Per-wallet, per-coin `Holder` account: total cover ≤ uncovered tokens held, ≤ $1,000 | program |
+| Buy cover, sell, still claim | Payout scaled by tokens still held at payout | program |
+| Pump, buy cover at the top, claim the fall | Start price = min(live, 6h average). Coins up 100%+ in 6h can't be covered | API |
+| Dev buys cover then rugs | Coin's developer wallet (CoinGecko token info) is blocked | API |
+| Backer sees a rug confirming, exits first | Withdrawals price in pending payouts | program |
+| Backer grabs premiums, leaves before risk ends | 7-day lockup after each deposit | program |
+| Deposit into a wiped pool / share inflation | Virtual shares offset | program |
+| Rug by pulling all liquidity (no price) | Liquidity < $1k across pools = price $0 | keeper |
+| Keeper goes offline, funds stuck | Anyone can expire a cover 2 days after it ends | program |
+| Config change alters live covers | Each cover stores its own trigger % and sustain time | program |
+
+`node scripts/attack-test.mjs` runs each attack against devnet (bypassing the API) and checks the program blocks it.
 
 ## Run locally
 
@@ -48,4 +65,4 @@ node scripts/keeper.mjs --loop 60
 - `scripts/demo-mode.mjs on|off`: shortens wait and sustain to 1m/3m for recording, `off` restores live numbers
 - `DEMO_CRASH=<mint> node scripts/keeper.mjs --loop 20`: the keeper sees that coin at 10% of its price, so a payout can be filmed. Devnet only.
 - `scripts/backtest.mjs`: replays every Solana pool created 8–40 days ago through the trigger rules (needs an Analyst key) and writes `web/public/backtest.json`
-- `scripts/e2e.mjs`: full devnet test (buy, crash, pay, expire, withdraw)
+- `scripts/attack-test.mjs`: devnet attack tests (double cover, sell-then-claim, backer lockup, pending-rug pricing, expiry)

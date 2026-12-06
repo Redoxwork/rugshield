@@ -40,6 +40,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -54,6 +61,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -80,6 +94,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   99,
                   111,
                   105,
@@ -94,9 +115,50 @@
           }
         },
         {
+          "name": "holder",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  108,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "args.mainnet_mint"
+              }
+            ]
+          }
+        },
+        {
           "name": "mirror_mint",
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -174,6 +236,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -188,6 +257,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -255,6 +331,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -269,6 +352,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -337,6 +427,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -358,11 +455,54 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   99,
                   111,
                   105,
                   110
                 ]
+              },
+              {
+                "kind": "account",
+                "path": "cover.mainnet_mint",
+                "account": "Cover"
+              }
+            ]
+          }
+        },
+        {
+          "name": "holder",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  108,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "cover.owner",
+                "account": "Cover"
               },
               {
                 "kind": "account",
@@ -403,6 +543,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -417,6 +564,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -577,6 +731,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -721,6 +882,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -738,6 +906,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   117,
                   115,
                   100,
@@ -752,6 +927,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -817,8 +999,16 @@
         },
         {
           "name": "pool",
+          "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -875,6 +1065,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -896,6 +1093,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   99,
                   111,
                   105,
@@ -909,6 +1113,45 @@
               }
             ]
           }
+        },
+        {
+          "name": "holder",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  108,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "cover.owner",
+                "account": "Cover"
+              },
+              {
+                "kind": "account",
+                "path": "cover.mainnet_mint",
+                "account": "Cover"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_mirror"
         },
         {
           "name": "owner_usdc",
@@ -1041,6 +1284,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -1094,6 +1344,13 @@
               {
                 "kind": "const",
                 "value": [
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
                   112,
                   111,
                   111,
@@ -1108,6 +1365,13 @@
           "writable": true,
           "pda": {
             "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  50
+                ]
+              },
               {
                 "kind": "const",
                 "value": [
@@ -1174,6 +1438,19 @@
         133,
         228,
         74
+      ]
+    },
+    {
+      "name": "Holder",
+      "discriminator": [
+        37,
+        121,
+        1,
+        40,
+        55,
+        46,
+        199,
+        157
       ]
     },
     {
@@ -1321,6 +1598,11 @@
       "code": 6017,
       "name": "NotOwner",
       "msg": "Not your position"
+    },
+    {
+      "code": 6018,
+      "name": "Locked",
+      "msg": "Deposits are locked for 7 days"
     }
   ],
   "types": [
@@ -1450,6 +1732,18 @@
             "type": "i64"
           },
           {
+            "name": "trigger_drop_bps",
+            "type": "u16"
+          },
+          {
+            "name": "sustain_secs",
+            "type": "i64"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
             "name": "status",
             "type": "u8"
           },
@@ -1488,6 +1782,37 @@
           {
             "name": "payout",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Holder",
+      "docs": [
+        "What one wallet has covered on one coin (stops double-insuring the same tokens)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "mainnet_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "tokens_covered",
+            "type": "u64"
+          },
+          {
+            "name": "insured_value",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -1562,6 +1887,10 @@
             "type": "u64"
           },
           {
+            "name": "pending_payout",
+            "type": "u64"
+          },
+          {
             "name": "bump",
             "type": "u8"
           }
@@ -1624,6 +1953,10 @@
           {
             "name": "sustain_secs",
             "type": "i64"
+          },
+          {
+            "name": "backer_lock_secs",
+            "type": "i64"
           }
         ]
       }
@@ -1648,6 +1981,10 @@
           {
             "name": "withdrawn",
             "type": "u64"
+          },
+          {
+            "name": "last_deposit_ts",
+            "type": "i64"
           },
           {
             "name": "bump",

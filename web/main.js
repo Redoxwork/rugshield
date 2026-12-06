@@ -49,8 +49,8 @@ const tokens = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1
 function dur(sec) {
   sec = Math.max(0, Math.round(sec));
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
-  if (d) return h ? `${d}d ${h}h` : `${d} days`;
-  if (h) return m ? `${h}h ${m}m` : `${h} hours`;
+  if (d) return h ? `${d}d ${h}h` : `${d} day${d > 1 ? "s" : ""}`;
+  if (h) return m ? `${h}h ${m}m` : `${h} hour${h > 1 ? "s" : ""}`;
   if (m) return `${m} min`;
   return `${sec}s`;
 }
@@ -247,6 +247,7 @@ async function lookup(mint) {
     state.pool = coin.pool || state.pool;
     drawCoin();
   } catch (e) {
+    if (state.coin?.mint === mint) { drawCoin(); toast("Couldn't refresh the coin just now. Showing the last check.", "err"); return; }
     $("#coin-area").innerHTML = `<div class="card empty"><h3>Couldn't check that coin</h3><p>${esc(errMsg(e))}</p></div>`;
   }
 }
@@ -278,13 +279,19 @@ function drawCoin() {
 
 function insureMax() {
   const c = state.coin, p = state.pool;
-  return Math.floor(Math.min(c.heldValue || 0, p.cfg.maxCoverUsdc, c.coinRoom ?? Infinity));
+  const uncovered = (c.freeTokens || 0) * (c.startPrice || c.price || 0);
+  const walletRoom = p.cfg.maxCoverUsdc - (c.holder?.insuredValue || 0);
+  return Math.floor(Math.min(uncovered, walletRoom, c.coinRoom ?? Infinity));
 }
 
 function drawBuy() {
   const c = state.coin, p = state.pool;
   const area = $("#buy-area");
   if (!c.eligible) { area.innerHTML = sideExplain(); return; }
+  if (c.isDev) {
+    area.innerHTML = `<div class="card empty"><h3>This is the coin's developer wallet</h3><p>The dev of a coin can't insure it. Otherwise they could buy cover and rug it themselves.</p></div>`;
+    return;
+  }
 
   if (!state.wallet) {
     area.innerHTML = `<div class="card empty"><h3>Connect a wallet to insure ${esc(c.symbol)}</h3><p>Phantom or Solflare on Devnet.</p><button class="btn btn-lime" id="cw">Connect wallet</button></div>`;
@@ -295,7 +302,8 @@ function drawBuy() {
   const holdRow = `
     <div class="holding">
       <div><div class="muted" style="font-size:12px">You hold</div>
-        <b class="mono">${tokens(c.held)} ${esc(c.symbol)}</b> <span class="muted">≈ ${usd(c.heldValue)}</span></div>
+        <b class="mono">${tokens(c.held)} ${esc(c.symbol)}</b> <span class="muted">≈ ${usd(c.heldValue)}</span>
+        ${c.holder?.insuredValue ? `<div class="muted" style="font-size:12px">${usd(c.holder.insuredValue)} already covered · ${tokens(c.freeTokens)} uncovered</div>` : ""}</div>
       <button class="btn btn-ghost btn-sm" id="get-mirror">Get test ${esc(c.symbol)}</button>
     </div>`;
 
@@ -304,7 +312,11 @@ function drawBuy() {
     area.innerHTML = `<div class="card">${holdRow}
       <p class="muted" style="margin:0;font-size:14px">${c.heldValue < 10
         ? `You need some ${esc(c.symbol)} in your wallet to insure it. On devnet we mint a test copy of the real coin, priced live from CoinGecko.`
-        : "This coin has hit its cover cap in the pool right now."}</p></div>`;
+        : (c.holder?.insuredValue || 0) >= p.cfg.maxCoverUsdc - 10
+          ? `You've hit the ${usd0(p.cfg.maxCoverUsdc)} cover limit for ${esc(c.symbol)} on this wallet.`
+          : (c.freeTokens * (c.startPrice || c.price)) < 10
+            ? `All the ${esc(c.symbol)} you hold is already covered. Buy more to insure more.`
+            : "This coin has hit its cover cap in the pool right now."}</p></div>`;
     bindMirror();
     return;
   }
@@ -318,7 +330,7 @@ function drawBuy() {
       <div class="range-ends"><span>$10</span><span>${usd0(max)} max</span></div>
       <div class="summary" id="summary"></div>
       <button class="btn btn-lime btn-big" id="buy">Buy cover</button>
-      <p class="muted" style="font-size:12px;margin:10px 0 0;text-align:center">Premium is never refunded. Cover starts 1 hour after purchase.</p>
+      <p class="muted" style="font-size:12px;margin:10px 0 0;text-align:center">Keep the coin in this wallet: if you sell before a rug, you're paid only for what you still hold. Premium is never refunded.</p>
     </div>`;
   const slider = $("#slider");
   const update = () => {
@@ -335,16 +347,18 @@ function drawBuy() {
 
 function drawSummary() {
   const c = state.coin, p = state.pool;
-  const q = previewPremium(p, c.coinLocked || 0, state.insureValue, c.risky);
+  const q = previewPremium(p, c.coinLocked || 0, state.insureValue, c.risky, c.holder?.insuredValue || 0);
   const el = $("#summary");
   if (!q || q.error) { el.innerHTML = `<div class="verdict no">${esc(q?.error || "Can't price this")}</div>`; $("#buy").disabled = true; return; }
   $("#buy").disabled = false;
-  const line = c.price * (1 - p.cfg.triggerDropBps / 10_000);
+  const sp = c.startPrice || c.price;
+  const line = sp * (1 - p.cfg.triggerDropBps / 10_000);
   el.innerHTML = `
     <div class="payout-box">
       <div><div class="k">You pay</div><div class="n">${usd(q.premium)}</div><div class="k">${pct(q.premiumBps)} premium</div></div>
       <div class="pay"><div class="k">If it rugs, you get</div><div class="n">${usd(q.payout)}</div><div class="k">${pct(p.cfg.payoutBps)} of insured</div></div>
     </div>
+    <div class="row"><span class="muted">Start price${sp < c.price * 0.999 ? " (6h average, lower than now)" : ""}</span><b>${price(sp)}</b></div>
     <div class="row"><span class="muted">Rug line (−${pct(p.cfg.triggerDropBps)})</span><b>${price(line)}</b></div>
     <div class="row"><span class="muted">Must stay below for</span><b>${dur(p.cfg.sustainSecs)}</b></div>
     <div class="row"><span class="muted">Cover starts / lasts</span><b>in ${dur(p.cfg.waitSecs)} / ${dur(p.cfg.coverSecs)}</b></div>`;
@@ -437,7 +451,10 @@ async function drawPool() {
   const [pos, bal] = await Promise.all([prog.account.position.fetchNullable(positionPda(state.wallet.publicKey)), usdcBalance()]);
   const shares = pos ? Number(pos.shares.toString()) : 0;
   const value = p.totalShares ? (shares / p.totalShares) * p.backerAssets : 0;
-  const withdrawable = Math.min(value, p.free);
+  const exitValue = p.totalShares ? (shares / p.totalShares) * p.exitAssets : 0;
+  const unlockAt = pos ? Number(pos.lastDepositTs.toString()) + p.cfg.backerLockSecs : 0;
+  const lockedFor = Math.max(0, unlockAt - Date.now() / 1000);
+  const withdrawable = lockedFor > 0 ? 0 : Math.min(exitValue, p.free);
   const dep = pos ? Number(pos.deposited.toString()) / 1e6 : 0;
   const wd = pos ? Number(pos.withdrawn.toString()) / 1e6 : 0;
   const pnl = Math.abs(value + wd - dep) < 0.005 ? 0 : value + wd - dep;
@@ -446,7 +463,7 @@ async function drawPool() {
   form.innerHTML = `
     <div class="tabset"><button data-m="deposit" class="${mode === "deposit" ? "on" : ""}">Deposit</button><button data-m="withdraw" class="${mode === "withdraw" ? "on" : ""}">Withdraw</button></div>
     <div class="field"><input id="pool-amt" type="number" min="0" step="0.01" placeholder="0.00" /><span class="unit">USDC</span><button class="btn btn-ghost btn-sm" id="max">Max</button></div>
-    <div class="muted" style="font-size:13px;margin-bottom:14px">${mode === "deposit" ? `Wallet: ${usd(bal)} test USDC` : `Withdrawable now: ${usd(withdrawable)}${withdrawable < value - 0.01 ? " (rest is locked behind live covers)" : ""}`}</div>
+    <div class="muted" style="font-size:13px;margin-bottom:14px">${mode === "deposit" ? `Wallet: ${usd(bal)} test USDC` : lockedFor > 0 ? `Locked for ${dur(lockedFor)} after your last deposit` : `Withdrawable now: ${usd(withdrawable)}${withdrawable < value - 0.01 ? (exitValue < value - 0.01 ? " (a rug is being confirmed)" : " (rest is locked behind live covers)") : ""}`}</div>
     <button class="btn btn-lime btn-big" id="pool-go">${mode === "deposit" ? "Deposit to pool" : "Withdraw"}</button>`;
   form.querySelectorAll(".tabset button").forEach((b) => (b.onclick = () => { state.poolMode = b.dataset.m; drawPool(); }));
   $("#max").onclick = () => ($("#pool-amt").value = (mode === "deposit" ? bal : withdrawable).toFixed(2));
@@ -463,9 +480,9 @@ async function drawPool() {
         }).rpc();
       } else {
         if (amt > withdrawable + 1e-6) throw new Error(`You can withdraw up to ${usd(withdrawable)} right now.`);
-        const sh = amt >= withdrawable - 0.005 && withdrawable >= value - 0.005
+        const sh = amt >= withdrawable - 0.005 && withdrawable >= exitValue - 0.005
           ? new BN(shares.toString())
-          : new BN(Math.floor((amt / p.backerAssets) * p.totalShares).toString());
+          : new BN(Math.floor((amt / p.exitAssets) * p.totalShares).toString());
         sig = await prog.methods.withdraw(sh).accounts({
           user: state.wallet.publicKey, pool: poolPda(), position: positionPda(state.wallet.publicKey), userUsdc: userUsdc(), vault: vaultPda(),
         }).rpc();
@@ -483,7 +500,8 @@ async function drawPool() {
     <div class="kv"><span class="muted">Deposited</span><b>${usd(dep)}</b></div>
     <div class="kv"><span class="muted">Withdrawn</span><b>${usd(wd)}</b></div>
     <div class="kv"><span class="muted">Profit / loss</span><b class="${pnl >= 0 ? "lime" : "red"}">${pnl >= 0 ? "+" : ""}${usd(pnl)}</b></div>
-    <div class="kv"><span class="muted">Withdrawable now</span><b>${usd(withdrawable)}</b></div>`;
+    <div class="kv"><span class="muted">Withdrawable now</span><b>${usd(withdrawable)}</b></div>
+    ${lockedFor > 0 ? `<div class="kv"><span class="muted">Unlocks in</span><b>${dur(lockedFor)}</b></div>` : ""}`;
 }
 
 function poolExplain() {
@@ -493,7 +511,7 @@ function poolExplain() {
     <div><b>5%</b>to the reserve fund (takes losses first)</div>
     <div><b>5%</b>Rug Shield fee</div>
   </div>
-  <p class="muted" style="font-size:14px;margin:14px 0 0">Every cover is fully backed: its whole payout is locked the moment it's sold, so traders always get paid. Locked USDC unlocks when the cover ends.</p>`;
+  <p class="muted" style="font-size:14px;margin:14px 0 0">Every cover is fully backed: its whole payout is locked the moment it's sold, so traders always get paid. Deposits stay in for at least 7 days, the same as one cover, so nobody can grab premiums and leave before the risk ends.</p>`;
 }
 
 // ======================================================================
@@ -535,8 +553,7 @@ async function drawCovers() {
     Promise.all(mine.map((c) => coinMeta(c.mainnetMint))),
   ]);
   const now = Date.now() / 1000;
-  const drop = p.cfg.triggerDropBps / 10_000;
-  const paidTotal = mine.filter((c) => c.status === "paid").reduce((s, c) => s + c.payout, 0);
+  const paidTotal = mine.filter((c) => c.status === "paid").reduce((s, c) => s + c.paid, 0);
 
   list.innerHTML = (paidTotal ? `<div class="verdict ok" style="margin-bottom:14px">✓ Rug Shield has paid you ${usd(paidTotal)} so far</div>` : "") + mine.map((c, i) => {
     const m = metas[i];
@@ -544,11 +561,12 @@ async function drawCovers() {
     let status = c.status, note = "";
     if (c.status === "active") {
       if (now < c.startTs) { status = "waiting"; note = `starts in ${dur(c.startTs - now)}`; }
-      else if (c.belowSince) { status = "confirming"; note = `rug confirming ${dur(now - c.belowSince)} / ${dur(p.cfg.sustainSecs)}`; }
+      else if (c.belowSince) { status = "confirming"; note = `rug confirming ${dur(now - c.belowSince)} / ${dur(c.sustainSecs)}`; }
       else if (now > c.endTs) { note = "ended, closing out"; }
       else note = `${dur(c.endTs - now)} left`;
-    } else if (c.status === "paid") note = `paid ${usd(c.payout)}`;
+    } else if (c.status === "paid") note = c.paid < c.payout - 0.01 ? `paid ${usd(c.paid)} (sold some before the rug)` : `paid ${usd(c.paid)}`;
     else note = "ended with no rug";
+    const drop = c.triggerDropBps / 10_000;
     const change = c.startPrice ? live / c.startPrice - 1 : 0;
     const toward = Math.min(1, Math.max(0, -change / drop));
     const label = status === "confirming" ? "Rug confirming" : status;
@@ -568,7 +586,7 @@ async function drawCovers() {
           <div class="k">Price vs start (${price(c.startPrice)})</div>
           <div class="n ${change < 0 ? "red" : "lime"}">${price(live)} <span style="font-size:13px">${(change >= 0 ? "+" : "") + (change * 100).toFixed(1)}%</span></div>
           ${c.status === "active" ? `<div class="dropbar"><div class="fill" style="width:${toward * 100}%;background:${toward >= 1 ? "var(--red)" : "var(--amber)"}"></div><div class="line"></div></div>
-          <div class="dropmeta"><span>start</span><span>rug line −${pct(p.cfg.triggerDropBps)}</span></div>` : ""}
+          <div class="dropmeta"><span>start</span><span>rug line −${pct(c.triggerDropBps)}</span></div>` : ""}
         </div>
       </div>`;
   }).join("");
@@ -579,7 +597,7 @@ async function drawCovers() {
 // ======================================================================
 async function renderHow() {
   const p = state.pool || (await loadPool().catch(() => null));
-  const cfg = p?.cfg || { basePremiumBps: 300, utilPremiumBps: 300, riskPremiumBps: 100, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 21600 };
+  const cfg = p?.cfg || { basePremiumBps: 300, utilPremiumBps: 300, riskPremiumBps: 100, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 21600, backerLockSecs: 604800 };
   app.innerHTML = `
     <div class="page-head"><p class="eyebrow">How it works</p><h1>Insurance that settles itself.</h1>
     <p class="lede">No claims, no adjusters, no votes. A coin either crashed or it didn't, and CoinGecko's onchain prices say which.</p></div>
@@ -609,6 +627,7 @@ async function renderHow() {
           <tr><td>Max per coin</td><td>${pct(cfg.coinCapBps)} of the pool</td></tr>
           <tr><td>Pool full at</td><td>${pct(cfg.maxUtilBps)} locked</td></tr>
           <tr><td>Fee (half to reserve)</td><td>${pct(cfg.feeBps)} of premium</td></tr>
+          <tr><td>Backer lockup after deposit</td><td>${dur(cfg.backerLockSecs ?? 604800)}</td></tr>
         </table>
       </div>
       <div class="card">
@@ -618,7 +637,12 @@ async function renderHow() {
           <tr><td><b>Weighted across pools.</b> The price comes from the coin's top 5 pools by liquidity, so draining one small pool won't trigger a payout.</td><td></td></tr>
           <tr><td><b>Waiting period.</b> You can't buy cover on a coin that's already crashing.</td><td></td></tr>
           <tr><td><b>Coin checks.</b> At least 24h old, $25k+ liquidity, top 10 wallets ≤ 50%, no mint or freeze authority, not a honeypot.</td><td></td></tr>
-          <tr><td><b>Only what you hold.</b> Cover is capped to the tokens in your wallet, checked onchain.</td><td></td></tr>
+          <tr><td><b>Only what you hold, once.</b> Cover is capped to uncovered tokens in your wallet, and $1,000 per wallet per coin, checked onchain.</td><td></td></tr>
+          <tr><td><b>Still holding at payout.</b> Sold before the rug? You're paid only for what's still in your wallet.</td><td></td></tr>
+          <tr><td><b>Pump-proof start price.</b> Cover starts from the lower of the live price and the 6h average. Coins up 100%+ in 6h can't be covered.</td><td></td></tr>
+          <tr><td><b>No dev self-cover.</b> The coin's developer wallet (from CoinGecko) can't insure it.</td><td></td></tr>
+          <tr><td><b>Liquidity pulls count.</b> If the pools are drained, the price counts as $0.</td><td></td></tr>
+          <tr><td><b>Backers can't run.</b> 7-day lockup on deposits, and withdrawals already count any rug being confirmed.</td><td></td></tr>
           <tr><td><b>Fully backed.</b> Each payout is locked the moment cover is sold.</td><td></td></tr>
         </table>
       </div>

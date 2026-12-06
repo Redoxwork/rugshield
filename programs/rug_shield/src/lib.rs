@@ -15,6 +15,9 @@ use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
 declare_id!("Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD");
 
 const BPS: u64 = 10_000;
+/// Seed version: v2 = loophole-patched pool (v1 accounts are abandoned).
+const V: &[u8] = b"v2";
+const KEEPER_DEAD_GRACE: i64 = 2 * 24 * 3600;
 const USDC_DECIMALS: u8 = 6;
 const FAUCET_USDC: u64 = 1_000 * 1_000_000; // 1,000 test USDC per call
 const MAX_MIRROR_FAUCET: u64 = 1_000_000_000_000_000_000; // per call cap (raw units)
@@ -49,7 +52,7 @@ pub mod rug_shield {
 
     /// Devnet only: mint 1,000 fake USDC to the caller.
     pub fn faucet_usdc(ctx: Context<FaucetUsdc>) -> Result<()> {
-        let seeds: &[&[u8]] = &[b"pool", &[ctx.accounts.pool.bump]];
+        let seeds: &[&[u8]] = &[V, b"pool", &[ctx.accounts.pool.bump]];
         token::mint_to(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
@@ -72,7 +75,7 @@ pub mod rug_shield {
     /// Devnet only: mint mirror tokens so a tester "holds" the coin.
     pub fn faucet_mirror(ctx: Context<FaucetMirror>, _mainnet_mint: Pubkey, amount: u64) -> Result<()> {
         require!(amount > 0 && amount <= MAX_MIRROR_FAUCET, RugError::BadAmount);
-        let seeds: &[&[u8]] = &[b"pool", &[ctx.accounts.pool.bump]];
+        let seeds: &[&[u8]] = &[V, b"pool", &[ctx.accounts.pool.bump]];
         token::mint_to(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
@@ -91,11 +94,9 @@ pub mod rug_shield {
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         require!(amount > 0, RugError::BadAmount);
         let pool = &mut ctx.accounts.pool;
-        let shares = if pool.total_shares == 0 || pool.backer_assets == 0 {
-            amount
-        } else {
-            mul_div(amount, pool.total_shares, pool.backer_assets)?
-        };
+        // Virtual share/asset offset: a wiped-out pool can't dilute new money,
+        // and the first deposit can't be used for a share-inflation attack.
+        let shares = mul_div(amount, pool.total_shares + 1_000_000, pool.backer_assets + 1_000_000)?;
         require!(shares > 0, RugError::BadAmount);
 
         token::transfer(
@@ -118,6 +119,7 @@ pub mod rug_shield {
         pos.bump = ctx.bumps.position;
         pos.shares = pos.shares.checked_add(shares).ok_or(RugError::Math)?;
         pos.deposited = pos.deposited.checked_add(amount).ok_or(RugError::Math)?;
+        pos.last_deposit_ts = Clock::get()?.unix_timestamp;
         Ok(())
     }
 
@@ -126,10 +128,17 @@ pub mod rug_shield {
         let pos = &mut ctx.accounts.position;
         require!(shares > 0 && shares <= pos.shares, RugError::BadAmount);
         let pool = &mut ctx.accounts.pool;
-        let amount = mul_div(shares, pool.backer_assets, pool.total_shares)?;
+        let now = Clock::get()?.unix_timestamp;
+        // Lockup: premiums are paid upfront but the risk lasts the whole cover,
+        // so new money must stay at least one cover period.
+        require!(now >= pos.last_deposit_ts + pool.cfg.backer_lock_secs, RugError::Locked);
+        // Exit at a price that already includes rugs being confirmed right now,
+        // so nobody can see a payout coming onchain and leave before it lands.
+        let amount = mul_div(shares, pool.exit_assets(), pool.total_shares)?;
+        require!(amount > 0, RugError::BadAmount);
         require!(amount <= pool.free_backer_assets(), RugError::FundsLocked);
 
-        let seeds: &[&[u8]] = &[b"pool", &[pool.bump]];
+        let seeds: &[&[u8]] = &[V, b"pool", &[pool.bump]];
         token::transfer(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
@@ -160,10 +169,17 @@ pub mod rug_shield {
         require!(args.insured_value > 0, RugError::BadAmount);
         require!(args.insured_value <= cfg.max_cover_usdc, RugError::CoverTooBig);
         require!(args.token_amount > 0, RugError::BadAmount);
-        require!(
-            ctx.accounts.owner_mirror.amount >= args.token_amount,
-            RugError::NotHeld
-        );
+        // One wallet can't insure the same tokens twice, or more than the per-wallet max.
+        let holder = &mut ctx.accounts.holder;
+        let covered_after = holder.tokens_covered.checked_add(args.token_amount).ok_or(RugError::Math)?;
+        require!(ctx.accounts.owner_mirror.amount >= covered_after, RugError::NotHeld);
+        let insured_after = holder.insured_value.checked_add(args.insured_value).ok_or(RugError::Math)?;
+        require!(insured_after <= cfg.max_cover_usdc, RugError::CoverTooBig);
+        holder.owner = ctx.accounts.owner.key();
+        holder.mainnet_mint = args.mainnet_mint;
+        holder.bump = ctx.bumps.holder;
+        holder.tokens_covered = covered_after;
+        holder.insured_value = insured_after;
         require!(args.start_price > 0.0, RugError::BadPrice);
         require!(
             args.quote_ts <= now && now - args.quote_ts <= 120,
@@ -239,6 +255,9 @@ pub mod rug_shield {
         cover.below_since = 0;
         cover.last_price = args.start_price;
         cover.status = STATUS_ACTIVE;
+        cover.trigger_drop_bps = cfg.trigger_drop_bps;
+        cover.sustain_secs = cfg.sustain_secs;
+        cover.paid = 0;
         cover.bump = ctx.bumps.cover;
 
         emit!(CoverBought {
@@ -256,12 +275,12 @@ pub mod rug_shield {
     /// Only state changes need a transaction; the timestamp makes the
     /// "sustained for hours" rule checkable on-chain.
     pub fn mark_price(ctx: Context<KeeperCover>, price: f64, below: bool) -> Result<()> {
+        let pool = &mut ctx.accounts.pool;
         let cover = &mut ctx.accounts.cover;
         let now = Clock::get()?.unix_timestamp;
         require!(cover.status == STATUS_ACTIVE, RugError::NotActive);
         require!(price >= 0.0, RugError::BadPrice);
-        let line = cover.start_price * (BPS - ctx.accounts.pool.cfg.trigger_drop_bps as u64) as f64
-            / BPS as f64;
+        let line = cover.start_price * (BPS - cover.trigger_drop_bps as u64) as f64 / BPS as f64;
         require!(below == (price <= line), RugError::BadPrice);
 
         cover.last_price = price;
@@ -269,9 +288,11 @@ pub mod rug_shield {
             // A drop only counts if it starts while the cover is live.
             if cover.below_since == 0 && now >= cover.start_ts && now <= cover.end_ts {
                 cover.below_since = now;
+                pool.pending_payout += cover.payout;
             }
-        } else {
+        } else if cover.below_since != 0 {
             cover.below_since = 0;
+            pool.pending_payout = pool.pending_payout.saturating_sub(cover.payout);
         }
         Ok(())
     }
@@ -281,47 +302,55 @@ pub mod rug_shield {
         let pool = &mut ctx.accounts.pool;
         let cover = &mut ctx.accounts.cover;
         let coin = &mut ctx.accounts.coin;
+        let holder = &mut ctx.accounts.holder;
         let now = Clock::get()?.unix_timestamp;
 
         require!(cover.status == STATUS_ACTIVE, RugError::NotActive);
         require!(cover.below_since != 0, RugError::NotRugged);
-        require!(
-            now - cover.below_since >= pool.cfg.sustain_secs,
-            RugError::NotSustained
-        );
+        require!(now - cover.below_since >= cover.sustain_secs, RugError::NotSustained);
 
-        let payout = cover.payout;
-        let from_reserve = payout.min(pool.reserve);
-        let from_backers = payout - from_reserve;
+        // Pay only for tokens still held: sold before the rug = didn't lose = not paid.
+        let held = token_balance(&ctx.accounts.owner_mirror, &cover.mirror_mint, &cover.owner);
+        let covered_total = holder.tokens_covered.max(1);
+        let held_covered = held.min(covered_total);
+        let pay = mul_div(cover.payout, held_covered, covered_total)?;
+
+        let from_reserve = pay.min(pool.reserve);
+        let from_backers = pay - from_reserve;
         require!(from_backers <= pool.backer_assets, RugError::Math);
 
-        let seeds: &[&[u8]] = &[b"pool", &[pool.bump]];
-        token::transfer(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program.key(),
-                Transfer {
-                    from: ctx.accounts.vault.to_account_info(),
-                    to: ctx.accounts.owner_usdc.to_account_info(),
-                    authority: pool.to_account_info(),
-                },
-                &[seeds],
-            ),
-            payout,
-        )?;
+        if pay > 0 {
+            let seeds: &[&[u8]] = &[V, b"pool", &[pool.bump]];
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.key(),
+                    Transfer {
+                        from: ctx.accounts.vault.to_account_info(),
+                        to: ctx.accounts.owner_usdc.to_account_info(),
+                        authority: pool.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                pay,
+            )?;
+        }
 
         pool.reserve -= from_reserve;
         pool.backer_assets -= from_backers;
-        pool.locked -= payout;
-        pool.total_paid += payout;
+        pool.locked -= cover.payout; // any unpaid part just unlocks
+        pool.pending_payout = pool.pending_payout.saturating_sub(cover.payout);
+        pool.total_paid += pay;
         pool.active_covers -= 1;
         pool.rugs_paid += 1;
-        coin.locked = coin.locked.saturating_sub(payout);
+        coin.locked = coin.locked.saturating_sub(cover.payout);
+        holder.release(cover);
+        cover.paid = pay;
         cover.status = STATUS_PAID;
 
         emit!(RugPaid {
             id: cover.id,
             owner: cover.owner,
-            payout,
+            payout: pay,
             last_price: cover.last_price,
         });
         Ok(())
@@ -336,9 +365,17 @@ pub mod rug_shield {
 
         require!(cover.status == STATUS_ACTIVE, RugError::NotActive);
         // Leave room for a drop that started near the end to finish confirming.
-        require!(now > cover.end_ts + pool.cfg.sustain_secs, RugError::NotEnded);
-        require!(cover.below_since == 0, RugError::PendingRug);
+        require!(now > cover.end_ts + cover.sustain_secs, RugError::NotEnded);
+        // A confirming rug blocks expiry, unless the keeper has been gone for 2 days.
+        if cover.below_since != 0 {
+            require!(
+                now > cover.end_ts + cover.sustain_secs + KEEPER_DEAD_GRACE,
+                RugError::PendingRug
+            );
+            pool.pending_payout = pool.pending_payout.saturating_sub(cover.payout);
+        }
 
+        ctx.accounts.holder.release(cover);
         pool.locked -= cover.payout;
         pool.active_covers -= 1;
         coin.locked = coin.locked.saturating_sub(cover.payout);
@@ -353,6 +390,19 @@ fn mul_div(a: u64, b: u64, c: u64) -> Result<u64> {
     require!(c > 0, RugError::Math);
     let r = (a as u128) * (b as u128) / (c as u128);
     u64::try_from(r).map_err(|_| error!(RugError::Math))
+}
+
+/// Balance of `owner`'s token account for `mint`, or 0 if it was closed / doesn't match.
+fn token_balance(acc: &UncheckedAccount, mint: &Pubkey, owner: &Pubkey) -> u64 {
+    if acc.owner != &anchor_spl::token::ID || acc.data_is_empty() {
+        return 0;
+    }
+    let data = acc.try_borrow_data();
+    let Ok(data) = data else { return 0 };
+    match TokenAccount::try_deserialize(&mut &data[..]) {
+        Ok(t) if t.mint == *mint && t.owner == *owner => t.amount,
+        _ => 0,
+    }
 }
 
 // ---------- state ----------
@@ -372,6 +422,7 @@ pub struct PoolConfig {
     pub cover_secs: i64,         // 7 days
     pub wait_secs: i64,          // 1 hour
     pub sustain_secs: i64,       // 6 hours
+    pub backer_lock_secs: i64,   // 7 days after each deposit
 }
 
 impl PoolConfig {
@@ -387,7 +438,8 @@ impl PoolConfig {
                 && self.trigger_drop_bps < 10_000
                 && self.cover_secs > 0
                 && self.wait_secs >= 0
-                && self.sustain_secs >= 0,
+                && self.sustain_secs >= 0
+                && self.backer_lock_secs >= 0,
             RugError::BadConfig
         );
         Ok(())
@@ -412,10 +464,16 @@ pub struct Pool {
     pub total_premiums: u64,
     pub total_paid: u64,
     pub rugs_paid: u64,
+    pub pending_payout: u64, // payouts of covers whose rug is being confirmed
     pub bump: u8,
 }
 
 impl Pool {
+    /// Backer assets after rugs currently confirming (beyond what the reserve absorbs).
+    pub fn exit_assets(&self) -> u64 {
+        self.backer_assets
+            .saturating_sub(self.pending_payout.saturating_sub(self.reserve))
+    }
     pub fn capacity(&self) -> u64 {
         self.backer_assets + self.reserve
     }
@@ -432,7 +490,26 @@ pub struct Position {
     pub shares: u64,
     pub deposited: u64,
     pub withdrawn: u64,
+    pub last_deposit_ts: i64,
     pub bump: u8,
+}
+
+/// What one wallet has covered on one coin (stops double-insuring the same tokens).
+#[account]
+#[derive(InitSpace)]
+pub struct Holder {
+    pub owner: Pubkey,
+    pub mainnet_mint: Pubkey,
+    pub tokens_covered: u64,
+    pub insured_value: u64,
+    pub bump: u8,
+}
+
+impl Holder {
+    fn release(&mut self, cover: &Cover) {
+        self.tokens_covered = self.tokens_covered.saturating_sub(cover.token_amount);
+        self.insured_value = self.insured_value.saturating_sub(cover.insured_value);
+    }
 }
 
 #[account]
@@ -462,6 +539,9 @@ pub struct Cover {
     pub start_ts: i64,
     pub end_ts: i64,
     pub below_since: i64,
+    pub trigger_drop_bps: u16,
+    pub sustain_secs: i64,
+    pub paid: u64,
     pub status: u8,
     pub bump: u8,
 }
@@ -483,15 +563,15 @@ pub struct BuyCoverArgs {
 pub struct InitPool<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(init, payer = admin, space = 8 + Pool::INIT_SPACE, seeds = [b"pool"], bump)]
+    #[account(init, payer = admin, space = 8 + Pool::INIT_SPACE, seeds = [V, b"pool"], bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(
-        init, payer = admin, seeds = [b"usdc"], bump,
+        init, payer = admin, seeds = [V, b"usdc"], bump,
         mint::decimals = USDC_DECIMALS, mint::authority = pool
     )]
     pub usdc_mint: Box<Account<'info, Mint>>,
     #[account(
-        init, payer = admin, seeds = [b"vault"], bump,
+        init, payer = admin, seeds = [V, b"vault"], bump,
         token::mint = usdc_mint, token::authority = pool
     )]
     pub vault: Box<Account<'info, TokenAccount>>,
@@ -503,7 +583,7 @@ pub struct InitPool<'info> {
 #[derive(Accounts)]
 pub struct AdminOnly<'info> {
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [b"pool"], bump = pool.bump, has_one = admin)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump, has_one = admin)]
     pub pool: Account<'info, Pool>,
 }
 
@@ -511,7 +591,7 @@ pub struct AdminOnly<'info> {
 pub struct FaucetUsdc<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(seeds = [b"pool"], bump = pool.bump)]
+    #[account(seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(mut, address = pool.usdc_mint)]
     pub usdc_mint: Box<Account<'info, Mint>>,
@@ -530,10 +610,10 @@ pub struct FaucetUsdc<'info> {
 pub struct CreateMirror<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
-    #[account(seeds = [b"pool"], bump = pool.bump)]
+    #[account(seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(
-        init, payer = payer, seeds = [b"mirror", mainnet_mint.as_ref()], bump,
+        init, payer = payer, seeds = [V, b"mirror", mainnet_mint.as_ref()], bump,
         mint::decimals = 6, mint::authority = pool
     )]
     pub mirror_mint: Box<Account<'info, Mint>>,
@@ -547,9 +627,9 @@ pub struct CreateMirror<'info> {
 pub struct FaucetMirror<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(seeds = [b"pool"], bump = pool.bump)]
+    #[account(seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
-    #[account(mut, seeds = [b"mirror", mainnet_mint.as_ref()], bump)]
+    #[account(mut, seeds = [V, b"mirror", mainnet_mint.as_ref()], bump)]
     pub mirror_mint: Box<Account<'info, Mint>>,
     #[account(
         init_if_needed, payer = user,
@@ -565,11 +645,11 @@ pub struct FaucetMirror<'info> {
 pub struct Deposit<'info> {
     #[account(mut)]
     pub user: Signer<'info>,
-    #[account(mut, seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(
         init_if_needed, payer = user, space = 8 + Position::INIT_SPACE,
-        seeds = [b"position", user.key().as_ref()], bump
+        seeds = [V, b"position", user.key().as_ref()], bump
     )]
     pub position: Box<Account<'info, Position>>,
     #[account(mut, token::mint = pool.usdc_mint, token::authority = user)]
@@ -583,10 +663,10 @@ pub struct Deposit<'info> {
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
     pub user: Signer<'info>,
-    #[account(mut, seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(
-        mut, seeds = [b"position", user.key().as_ref()], bump = position.bump,
+        mut, seeds = [V, b"position", user.key().as_ref()], bump = position.bump,
         constraint = position.owner == user.key() @ RugError::NotOwner
     )]
     pub position: Box<Account<'info, Position>>,
@@ -604,19 +684,24 @@ pub struct BuyCover<'info> {
     pub owner: Signer<'info>,
     #[account(address = pool.keeper @ RugError::NotKeeper)]
     pub keeper: Signer<'info>,
-    #[account(mut, seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(
         init, payer = owner, space = 8 + Cover::INIT_SPACE,
-        seeds = [b"cover", pool.cover_count.to_le_bytes().as_ref()], bump
+        seeds = [V, b"cover", pool.cover_count.to_le_bytes().as_ref()], bump
     )]
     pub cover: Box<Account<'info, Cover>>,
     #[account(
         init_if_needed, payer = owner, space = 8 + CoinExposure::INIT_SPACE,
-        seeds = [b"coin", args.mainnet_mint.as_ref()], bump
+        seeds = [V, b"coin", args.mainnet_mint.as_ref()], bump
     )]
     pub coin: Box<Account<'info, CoinExposure>>,
-    #[account(seeds = [b"mirror", args.mainnet_mint.as_ref()], bump)]
+    #[account(
+        init_if_needed, payer = owner, space = 8 + Holder::INIT_SPACE,
+        seeds = [V, b"holder", owner.key().as_ref(), args.mainnet_mint.as_ref()], bump
+    )]
+    pub holder: Box<Account<'info, Holder>>,
+    #[account(seeds = [V, b"mirror", args.mainnet_mint.as_ref()], bump)]
     pub mirror_mint: Box<Account<'info, Mint>>,
     #[account(token::mint = mirror_mint, token::authority = owner)]
     pub owner_mirror: Box<Account<'info, TokenAccount>>,
@@ -632,7 +717,7 @@ pub struct BuyCover<'info> {
 pub struct KeeperCover<'info> {
     #[account(address = pool.keeper @ RugError::NotKeeper)]
     pub keeper: Signer<'info>,
-    #[account(seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(mut)]
     pub cover: Box<Account<'info, Cover>>,
@@ -642,12 +727,19 @@ pub struct KeeperCover<'info> {
 pub struct TriggerRug<'info> {
     #[account(address = pool.keeper @ RugError::NotKeeper)]
     pub keeper: Signer<'info>,
-    #[account(mut, seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(mut)]
     pub cover: Box<Account<'info, Cover>>,
-    #[account(mut, seeds = [b"coin", cover.mainnet_mint.as_ref()], bump = coin.bump)]
+    #[account(mut, seeds = [V, b"coin", cover.mainnet_mint.as_ref()], bump = coin.bump)]
     pub coin: Box<Account<'info, CoinExposure>>,
+    #[account(
+        mut, seeds = [V, b"holder", cover.owner.as_ref(), cover.mainnet_mint.as_ref()], bump = holder.bump
+    )]
+    pub holder: Box<Account<'info, Holder>>,
+    /// CHECK: trader's mirror-token ATA; read-only balance check (may be closed).
+    #[account(address = anchor_spl::associated_token::get_associated_token_address(&cover.owner, &cover.mirror_mint))]
+    pub owner_mirror: UncheckedAccount<'info>,
     #[account(
         mut,
         associated_token::mint = pool.usdc_mint,
@@ -661,12 +753,16 @@ pub struct TriggerRug<'info> {
 
 #[derive(Accounts)]
 pub struct ExpireCover<'info> {
-    #[account(mut, seeds = [b"pool"], bump = pool.bump)]
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
     #[account(mut)]
     pub cover: Box<Account<'info, Cover>>,
-    #[account(mut, seeds = [b"coin", cover.mainnet_mint.as_ref()], bump = coin.bump)]
+    #[account(mut, seeds = [V, b"coin", cover.mainnet_mint.as_ref()], bump = coin.bump)]
     pub coin: Box<Account<'info, CoinExposure>>,
+    #[account(
+        mut, seeds = [V, b"holder", cover.owner.as_ref(), cover.mainnet_mint.as_ref()], bump = holder.bump
+    )]
+    pub holder: Box<Account<'info, Holder>>,
 }
 
 // ---------- events & errors ----------
@@ -727,4 +823,6 @@ pub enum RugError {
     NotKeeper,
     #[msg("Not your position")]
     NotOwner,
+    #[msg("Deposits are locked for 7 days")]
+    Locked,
 }
