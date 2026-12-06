@@ -1,90 +1,137 @@
-// Backtest the rug trigger on real Solana memecoin pools using CoinGecko onchain OHLCV.
-// For each pool ~8–30 days old: pretend cover is bought at hour 24 (min age rule),
-// then check if hourly closes stayed ≥80% below that price for 6 straight hours
-// within the next 7 days. Writes web/public/backtest.json for the How It Works page.
+// Measure real 7-day rug rates per risk tier from CoinGecko onchain data, and (with --write)
+// publish them onchain so premiums re-sync. Runs weekly via GitHub Actions.
+//
+// Method: sample Solana pools of many ages with Megafilter (dead pools included). For each pool,
+// replay "buy cover" at several pool ages (1, 3, 7, 14, 30, 60 days). At each entry:
+//   tier  = same rule the live app uses (pool age + 24h volume before entry)
+//   rug   = after a 1h wait, the price stays ≥80% below entry for 6h within 7 days
+//           (or trading stops entirely while below the line = liquidity pulled)
+// Rates are smoothed toward a conservative prior so thin tiers can't get cheap by luck.
+//
+// Needs a CoinGecko Analyst key: CG_API_KEY=... node scripts/backtest.mjs [--write]
 import fs from "node:fs";
-import { cg, RULES } from "../lib/coingecko.mjs";
+import { cg } from "../lib/coingecko.mjs";
+import { TIERS, classifyTier, PROVISIONAL_RUG_RATES, LIVE_CONFIG } from "../lib/config.mjs";
 
+const WRITE = process.argv.includes("--write");
+const H = 3600;
+const DROP = 0.8, SUSTAIN = 6 * H, WAIT = H, COVER = 7 * 24 * H;
+const ENTRY_AGES_D = [1, 3, 7, 14, 30, 60];
+const PRIOR_WEIGHT = 20; // prior counts as 20 coins at the provisional rate
+const MIN_VOL24 = 5_000; // ignore entries with basically no trading (not coverable anyway)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PACE = process.env.CG_API_KEY ? 300 : 2300; // public fallback is ~30 calls/min
-const DROP = 0.8, SUSTAIN_H = 6, COVER_H = 7 * 24, ENTRY_H = 24;
+const PACE = Number(process.env.BT_PACE_MS || 150);
 
-async function candidatePools() {
-  // Needs a CoinGecko paid/Analyst key: megafilter lets us sample ALL pools created
-  // 8–40 days ago (dead ones included), which is what makes the rug rate honest.
-  if (!process.env.CG_API_KEY) throw new Error("Set CG_API_KEY (Analyst key) to run the backtest");
-  const seen = new Map();
-  const now = Date.now();
-  for (let page = 1; page <= Number(process.env.BT_PAGES || 10); page++) {
-    const q = new URLSearchParams({
-      networks: "solana",
-      pool_created_hour_min: String(8 * 24),
-      pool_created_hour_max: String(40 * 24),
-      sort: "pool_created_at_desc",
-      page: String(page),
-    });
-    const r = await cg(`/pools/megafilter?${q}`).catch((e) => (console.error(e.message), null));
-    await sleep(PACE);
-    const data = r?.data || [];
-    if (!data.length) break;
-    for (const p of data) {
-      const age = (now - Date.parse(p.attributes.pool_created_at)) / 3.6e6;
-      if (age >= ENTRY_H + COVER_H) seen.set(p.attributes.address, p);
+if (!process.env.CG_API_KEY) {
+  console.error("Set CG_API_KEY (CoinGecko Analyst key). Megafilter is a paid endpoint.");
+  process.exit(1);
+}
+
+// 1. Sample pools across age bands (so every tier gets entries), dead pools included.
+async function samplePools() {
+  const bands = [[8, 15], [15, 31], [31, 61], [61, 120]];
+  const pages = Number(process.env.BT_PAGES || 8);
+  const pools = new Map();
+  for (const [minD, maxD] of bands) {
+    for (let page = 1; page <= pages; page++) {
+      const q = new URLSearchParams({
+        networks: "solana",
+        pool_created_hour_min: String(minD * 24),
+        pool_created_hour_max: String(maxD * 24),
+        sort: "pool_created_at_desc",
+        page: String(page),
+      });
+      const r = await cg(`/pools/megafilter?${q}`).catch((e) => (console.error(e.message), null));
+      await sleep(PACE);
+      const data = r?.data || [];
+      for (const p of data) pools.set(p.attributes.address, p);
+      if (data.length < 20) break;
     }
   }
-  return [...seen.values()];
+  return [...pools.values()];
 }
 
-function simulate(candles, createdMs) {
-  // candles: [ts, o, h, l, c, v] newest first -> sort oldest first
-  const cs = candles.map((c) => ({ t: c[0] * 1000, c: c[4] })).sort((a, b) => a.t - b.t);
-  const entryT = createdMs + ENTRY_H * 3.6e6;
-  const entry = cs.find((x) => x.t >= entryT);
+// 2. Replay one entry.
+function replay(candles, entryT) {
+  const before = candles.filter((c) => c.t > entryT - 24 * H && c.t <= entryT);
+  const entry = before[before.length - 1];
   if (!entry || !(entry.c > 0)) return null;
+  const vol24 = before.reduce((s, c) => s + c.v, 0);
   const line = entry.c * (1 - DROP);
-  const window = cs.filter((x) => x.t > entry.t + 3.6e6 && x.t <= entry.t + COVER_H * 3.6e6);
-  let run = 0, minP = entry.c;
-  for (const x of window) {
-    minP = Math.min(minP, x.c);
-    run = x.c <= line ? run + 1 : 0;
-    if (run >= SUSTAIN_H) return { rug: true, drop: minP / entry.c - 1 };
+  const start = entryT + WAIT, end = entryT + WAIT + COVER;
+  let belowSince = null, minP = entry.c;
+  for (const c of candles) {
+    if (c.t <= start || c.t > end) continue;
+    minP = Math.min(minP, c.c);
+    if (c.c <= line) {
+      belowSince ??= c.t;
+      if (c.t - belowSince >= SUSTAIN) return { vol24, rug: true, drop: minP / entry.c - 1 };
+    } else belowSince = null;
   }
-  return { rug: false, drop: minP / entry.c - 1 };
+  // Trading stopped while below the line (no candles = nobody can sell) → rug.
+  if (belowSince != null && end - belowSince >= SUSTAIN) return { vol24, rug: true, drop: minP / entry.c - 1 };
+  return { vol24, rug: false, drop: minP / entry.c - 1 };
 }
 
-const pools = await candidatePools();
-console.log("candidate pools:", pools.length);
-let eligible = 0, rugs = 0;
+const now = Math.floor(Date.now() / 1000);
+const pools = await samplePools();
+console.log(`sampled ${pools.length} Solana pools`);
+
+const stats = TIERS.map(() => ({ n: 0, rugs: 0 }));
 const examples = [];
 for (const p of pools) {
   const a = p.attributes;
-  const liq = Number(a.reserve_in_usd || 0);
-  const o = await cg(`/networks/solana/pools/${a.address}/ohlcv/hour?aggregate=1&limit=1000&currency=usd`).catch(() => null);
-  await sleep(PACE);
-  const list = o?.data?.attributes?.ohlcv_list;
-  if (!list?.length) continue;
-  const r = simulate(list, Date.parse(a.pool_created_at));
-  if (!r) continue;
-  // Liquidity rule applied at entry time (≈ volume proxy): skip coins too thin to cover.
-  const entryVol = list.map((c) => c[5]).reduce((x, y) => x + y, 0) / list.length;
-  if (entryVol < 500) continue;
-  eligible++;
-  if (r.rug) {
-    rugs++;
-    if (examples.length < 6) examples.push({ name: a.name, drop: `${(r.drop * 100).toFixed(0)}%` });
+  const created = Math.floor(Date.parse(a.pool_created_at) / 1000);
+  for (const d of ENTRY_AGES_D) {
+    const entryT = created + d * 24 * H;
+    if (entryT + WAIT + COVER + SUSTAIN > now) continue;
+    const before = entryT + WAIT + COVER + H;
+    const o = await cg(`/networks/solana/pools/${a.address}/ohlcv/hour?aggregate=1&limit=230&before_timestamp=${before}&currency=usd&token=base`).catch(() => null);
+    await sleep(PACE);
+    const candles = (o?.data?.attributes?.ohlcv_list || []).map((c) => ({ t: c[0], c: Number(c[4]), v: Number(c[5]) })).sort((x, y) => x.t - y.t);
+    if (candles.length < 3) continue;
+    const r = replay(candles, entryT);
+    if (!r || r.vol24 < MIN_VOL24) continue;
+    const tier = classifyTier(d, r.vol24);
+    stats[tier].n++;
+    if (r.rug) {
+      stats[tier].rugs++;
+      if (examples.length < 8) examples.push({ name: a.name, tier: TIERS[tier].name, ageDays: d, drop: `${(r.drop * 100).toFixed(0)}%` });
+    }
   }
-  process.stdout.write(r.rug ? "R" : ".");
+  process.stdout.write(".");
 }
-const rugRate = eligible ? rugs / eligible : 0;
+
+// 3. Smooth, price, report.
+const payout = LIVE_CONFIG.payoutBps / 10_000, margin = LIVE_CONFIG.marginBps / 10_000;
+const tiers = TIERS.map((t, i) => {
+  const { n, rugs } = stats[i];
+  const prior = PROVISIONAL_RUG_RATES[i] / 10_000;
+  const rate = (rugs + PRIOR_WEIGHT * prior) / (n + PRIOR_WEIGHT);
+  const premium = Math.min(LIVE_CONFIG.maxPremiumBps, Math.max(LIVE_CONFIG.minPremiumBps, Math.floor(rate * payout * margin * 10_000))) / 10_000;
+  return { tier: i, name: t.name, rule: t.rule, n, rugs, raw: n ? rugs / n : null, rate, premium };
+});
 const out = {
   at: new Date().toISOString(),
-  sample: pools.length,
-  eligible,
-  rugs,
-  rugRate,
-  breakEven: rugRate * 0.8,
+  pools: pools.length,
+  entries: stats.reduce((s, x) => s + x.n, 0),
+  rugs: stats.reduce((s, x) => s + x.rugs, 0),
+  tiers,
   examples,
-  note: "All Solana pools created 8–40 days ago (dead ones included), hourly closes, cover bought at 24h pool age.",
+  formula: "premium = rug rate × 80% payout × 1.3 margin (2% floor, 30% cap)",
+  note: "Solana pools 8–120 days old from CoinGecko Megafilter, dead pools included. Cover replayed at pool ages 1–60 days with hourly OHLCV. Rates smoothed toward a conservative prior.",
 };
 fs.writeFileSync(new URL("../web/public/backtest.json", import.meta.url), JSON.stringify(out, null, 2));
-console.log("\n", out);
+console.log("\n");
+console.table(tiers.map((t) => ({ tier: t.name, coins: t.n, rugs: t.rugs, raw: t.raw == null ? "-" : (t.raw * 100).toFixed(1) + "%", rate: (t.rate * 100).toFixed(1) + "%", premium: (t.premium * 100).toFixed(2) + "%" })));
+
+// 4. Publish onchain: the program re-derives premiums from these rates with the same formula.
+if (WRITE) {
+  const { ctx } = await import("../lib/server.mjs");
+  const { poolPda } = await import("../lib/program.mjs");
+  const { program, keeper } = ctx();
+  const rates = tiers.map((t) => Math.round(t.rate * 10_000));
+  const samples = tiers.map((t) => t.n);
+  const sig = await program.methods.setRugRates(rates, samples).accounts({ authority: keeper.publicKey, pool: poolPda() }).rpc();
+  console.log("rates published onchain:", sig);
+}

@@ -10,7 +10,7 @@ import {
   decodePool, fromUsdc,
 } from "../lib/program.mjs";
 import { ctx, runKeeper, coinInfo } from "../lib/server.mjs";
-import { LIVE_CONFIG } from "../lib/config.mjs";
+import { LIVE_CONFIG, PROVISIONAL_RUG_RATES } from "../lib/config.mjs";
 
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
@@ -50,7 +50,7 @@ async function buyDirect({ t }, mint, usd, price) {
   const p = await kp.account.pool.fetch(pool);
   const ix = await kp.methods.buyCover({
     mainnetMint: new PublicKey(mint), tokenAmount: new BN(Math.ceil((usd / price) * 1e6).toString()), insuredValue: fromUsdc(usd),
-    startPrice: price, risky: false, quoteTs: new BN(Math.floor(Date.now() / 1000) - 5), maxPremium: fromUsdc(usd * 0.1),
+    startPrice: price, tier: 1, quoteTs: new BN(Math.floor(Date.now() / 1000) - 5), maxPremium: fromUsdc(usd * 0.1),
   }).accounts({
     owner: t.publicKey, keeper: keeper.publicKey, pool, cover: coverPda(p.coverCount.toString()), coin: coinPda(mint),
     holder: holderPda(t.publicKey, mint), mirrorMint: mirrorPda(mint), ownerMirror: getAssociatedTokenAddressSync(mirrorPda(mint), t.publicKey),
@@ -126,6 +126,17 @@ await setCfg({ waitSecs: new BN(0), sustainSecs: new BN(5) });
   await runKeeper(() => {});
   const h = await kp.account.holder.fetch(holderPda(e.t.publicKey, WIF));
   check("expired cover frees the wallet to insure again", h.tokensCovered.isZero() && h.insuredValue.isZero());
+}
+
+// 5. Rates sync: keeper publishes rates → premiums follow the formula; strangers can't
+{
+  const x = await newTrader(0.01);
+  await expectFail("random wallet sets cheap rug rates", () => x.p.methods.setRugRates([0, 0, 0, 0], [999, 999, 999, 999]).accounts({ authority: x.t.publicKey, pool }).rpc(), "keeper");
+  await kp.methods.setRugRates([250, 500, 1000, 4000], [120, 200, 300, 80]).accounts({ authority: keeper.publicKey, pool }).rpc();
+  const q = decodePool(await kp.account.pool.fetch(pool));
+  // 2.5%×0.8×1.3=2.6% · 5%→5.2% · 10%→10.4% · 40%→41.6% capped at 30%
+  check("premiums follow rug rates (with floor and cap)", JSON.stringify(q.tierPremiumBps) === JSON.stringify([260, 520, 1040, 3000]), `(${q.tierPremiumBps.map((b) => b / 100 + "%").join(", ")})`);
+  await kp.methods.setRugRates(PROVISIONAL_RUG_RATES, [0, 0, 0, 0]).accounts({ authority: keeper.publicKey, pool }).rpc();
 }
 
 await setCfg({});

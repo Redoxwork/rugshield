@@ -321,3 +321,6 @@ table.nums tr:first-child td { border-top: 0; }
   .usdc-pill { display: none; }
   .devnet-bar { flex-direction: column; gap: 2px; }
 }
+
+table.nums.tiers td { vertical-align: top; }
+table.nums.tiers td:nth-child(2) { font-family: var(--mono); font-weight: 600; }

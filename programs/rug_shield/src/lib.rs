@@ -16,7 +16,8 @@ declare_id!("Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD");
 
 const BPS: u64 = 10_000;
 /// Seed version: v2 = loophole-patched pool (v1 accounts are abandoned).
-const V: &[u8] = b"v2";
+const V: &[u8] = b"v3";
+pub const TIERS: usize = 4;
 const KEEPER_DEAD_GRACE: i64 = 2 * 24 * 3600;
 const USDC_DECIMALS: u8 = 6;
 const FAUCET_USDC: u64 = 1_000 * 1_000_000; // 1,000 test USDC per call
@@ -30,9 +31,15 @@ pub const STATUS_EXPIRED: u8 = 2;
 pub mod rug_shield {
     use super::*;
 
-    pub fn init_pool(ctx: Context<InitPool>, cfg: PoolConfig, keeper: Pubkey) -> Result<()> {
+    pub fn init_pool(
+        ctx: Context<InitPool>,
+        cfg: PoolConfig,
+        keeper: Pubkey,
+        rug_rate_bps: [u16; TIERS],
+    ) -> Result<()> {
         cfg.validate()?;
         let pool = &mut ctx.accounts.pool;
+        pool.apply_rates(&cfg, rug_rate_bps, [0; TIERS], 0)?;
         pool.admin = ctx.accounts.admin.key();
         pool.keeper = keeper;
         pool.usdc_mint = ctx.accounts.usdc_mint.key();
@@ -47,6 +54,24 @@ pub mod rug_shield {
         let pool = &mut ctx.accounts.pool;
         pool.cfg = cfg;
         pool.keeper = keeper;
+        Ok(())
+    }
+
+    /// Keeper (weekly backtest) or admin publishes measured 7-day rug rates per tier.
+    /// The program turns them into premiums with a fixed public formula:
+    ///   premium = max(floor, rug_rate × payout × margin), capped.
+    pub fn set_rug_rates(
+        ctx: Context<SetRates>,
+        rug_rate_bps: [u16; TIERS],
+        samples: [u32; TIERS],
+    ) -> Result<()> {
+        let pool = &mut ctx.accounts.pool;
+        let signer = ctx.accounts.authority.key();
+        require!(signer == pool.keeper || signer == pool.admin, RugError::NotKeeper);
+        let cfg = pool.cfg;
+        let now = Clock::get()?.unix_timestamp;
+        pool.apply_rates(&cfg, rug_rate_bps, samples, now)?;
+        emit!(RatesUpdated { rug_rate_bps, premium_bps: pool.tier_premium_bps, samples });
         Ok(())
     }
 
@@ -200,11 +225,10 @@ pub mod rug_shield {
         require!(coin_after <= coin_cap, RugError::CoinCapReached);
 
         // Premium: base + utilisation ramp + risk add-on.
+        // Premium: the coin's tier rate (synced to measured rug rates) + utilisation ramp.
+        require!((args.tier as usize) < TIERS, RugError::BadTier);
         let ramp = mul_div(cfg.util_premium_bps as u64, util_after_bps, cfg.max_util_bps as u64)?;
-        let mut premium_bps = cfg.base_premium_bps as u64 + ramp;
-        if args.risky {
-            premium_bps += cfg.risk_premium_bps as u64;
-        }
+        let premium_bps = pool.tier_premium_bps[args.tier as usize] as u64 + ramp;
         let premium = mul_div(args.insured_value, premium_bps, BPS)?;
         require!(premium > 0, RugError::BadAmount);
         require!(premium <= args.max_premium, RugError::Slippage);
@@ -247,7 +271,7 @@ pub mod rug_shield {
         cover.payout = payout;
         cover.premium = premium;
         cover.premium_bps = premium_bps as u16;
-        cover.risky = args.risky;
+        cover.tier = args.tier;
         cover.start_price = args.start_price;
         cover.bought_ts = now;
         cover.start_ts = now + cfg.wait_secs;
@@ -409,9 +433,10 @@ fn token_balance(acc: &UncheckedAccount, mint: &Pubkey, owner: &Pubkey) -> u64 {
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, InitSpace)]
 pub struct PoolConfig {
-    pub base_premium_bps: u16,   // 300 = 3%
+    pub min_premium_bps: u16,    // 200 = 2% floor, whatever the data says
+    pub max_premium_bps: u16,    // 3000 = 30% cap (coins riskier than this shouldn't be covered)
+    pub margin_bps: u16,         // 13000 = rug cost × 1.3 safety margin
     pub util_premium_bps: u16,   // +300 at max utilisation
-    pub risk_premium_bps: u16,   // +100 for young / thin coins
     pub max_util_bps: u16,       // 9000 = pool "full" at 90%
     pub payout_bps: u16,         // 8000 = pays 80%
     pub fee_bps: u16,            // 1000 = 10% of premium
@@ -439,7 +464,10 @@ impl PoolConfig {
                 && self.cover_secs > 0
                 && self.wait_secs >= 0
                 && self.sustain_secs >= 0
-                && self.backer_lock_secs >= 0,
+                && self.backer_lock_secs >= 0
+                && self.min_premium_bps <= self.max_premium_bps
+                && self.max_premium_bps <= 10_000
+                && self.margin_bps >= 10_000,
             RugError::BadConfig
         );
         Ok(())
@@ -465,10 +493,34 @@ pub struct Pool {
     pub total_paid: u64,
     pub rugs_paid: u64,
     pub pending_payout: u64, // payouts of covers whose rug is being confirmed
+    pub rug_rate_bps: [u16; TIERS],     // measured 7-day rug rate per tier
+    pub tier_premium_bps: [u16; TIERS], // premium derived from it
+    pub rate_samples: [u32; TIERS],     // coins behind each measurement (0 = provisional)
+    pub rates_ts: i64,                  // when last measured (0 = provisional)
     pub bump: u8,
 }
 
 impl Pool {
+    pub fn apply_rates(
+        &mut self,
+        cfg: &PoolConfig,
+        rug_rate_bps: [u16; TIERS],
+        samples: [u32; TIERS],
+        ts: i64,
+    ) -> Result<()> {
+        for i in 0..TIERS {
+            require!(rug_rate_bps[i] <= 10_000, RugError::BadConfig);
+            // expected payout per $ insured × margin
+            let cost = (rug_rate_bps[i] as u64) * (cfg.payout_bps as u64) / BPS;
+            let priced = cost * (cfg.margin_bps as u64) / BPS;
+            let p = priced.max(cfg.min_premium_bps as u64).min(cfg.max_premium_bps as u64);
+            self.tier_premium_bps[i] = p as u16;
+        }
+        self.rug_rate_bps = rug_rate_bps;
+        self.rate_samples = samples;
+        self.rates_ts = ts;
+        Ok(())
+    }
     /// Backer assets after rugs currently confirming (beyond what the reserve absorbs).
     pub fn exit_assets(&self) -> u64 {
         self.backer_assets
@@ -532,7 +584,7 @@ pub struct Cover {
     pub payout: u64,
     pub premium: u64,
     pub premium_bps: u16,
-    pub risky: bool,
+    pub tier: u8,
     pub start_price: f64,
     pub last_price: f64,
     pub bought_ts: i64,
@@ -552,7 +604,7 @@ pub struct BuyCoverArgs {
     pub token_amount: u64,
     pub insured_value: u64,
     pub start_price: f64,
-    pub risky: bool,
+    pub tier: u8,
     pub quote_ts: i64,
     pub max_premium: u64,
 }
@@ -584,6 +636,13 @@ pub struct InitPool<'info> {
 pub struct AdminOnly<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [V, b"pool"], bump = pool.bump, has_one = admin)]
+    pub pool: Account<'info, Pool>,
+}
+
+#[derive(Accounts)]
+pub struct SetRates<'info> {
+    pub authority: Signer<'info>,
+    #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Account<'info, Pool>,
 }
 
@@ -778,6 +837,13 @@ pub struct CoverBought {
 }
 
 #[event]
+pub struct RatesUpdated {
+    pub rug_rate_bps: [u16; TIERS],
+    pub premium_bps: [u16; TIERS],
+    pub samples: [u32; TIERS],
+}
+
+#[event]
 pub struct RugPaid {
     pub id: u64,
     pub owner: Pubkey,
@@ -825,4 +891,6 @@ pub enum RugError {
     NotOwner,
     #[msg("Deposits are locked for 7 days")]
     Locked,
+    #[msg("Unknown risk tier")]
+    BadTier,
 }

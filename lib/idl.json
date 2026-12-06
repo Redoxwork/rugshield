@@ -41,7 +41,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -65,7 +65,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -95,7 +95,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -123,7 +123,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -156,7 +156,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -237,7 +237,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -261,7 +261,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -332,7 +332,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -356,7 +356,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -428,7 +428,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -456,7 +456,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -485,7 +485,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -544,7 +544,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -568,7 +568,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -732,7 +732,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -883,7 +883,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -907,7 +907,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -931,7 +931,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -972,6 +972,15 @@
         {
           "name": "keeper",
           "type": "pubkey"
+        },
+        {
+          "name": "rug_rate_bps",
+          "type": {
+            "array": [
+              "u16",
+              4
+            ]
+          }
         }
       ]
     },
@@ -1006,7 +1015,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1034,6 +1043,74 @@
         {
           "name": "below",
           "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_rug_rates",
+      "docs": [
+        "Keeper (weekly backtest) or admin publishes measured 7-day rug rates per tier.",
+        "The program turns them into premiums with a fixed public formula:",
+        "premium = max(floor, rug_rate × payout × margin), capped."
+      ],
+      "discriminator": [
+        238,
+        242,
+        110,
+        148,
+        82,
+        246,
+        8,
+        39
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  51
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "rug_rate_bps",
+          "type": {
+            "array": [
+              "u16",
+              4
+            ]
+          }
+        },
+        {
+          "name": "samples",
+          "type": {
+            "array": [
+              "u32",
+              4
+            ]
+          }
         }
       ]
     },
@@ -1066,7 +1143,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1094,7 +1171,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1123,7 +1200,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1285,7 +1362,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1345,7 +1422,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1369,7 +1446,7 @@
                 "kind": "const",
                 "value": [
                   118,
-                  50
+                  51
                 ]
               },
               {
@@ -1495,6 +1572,19 @@
       ]
     },
     {
+      "name": "RatesUpdated",
+      "discriminator": [
+        226,
+        199,
+        10,
+        214,
+        35,
+        195,
+        215,
+        40
+      ]
+    },
+    {
       "name": "RugPaid",
       "discriminator": [
         60,
@@ -1603,6 +1693,11 @@
       "code": 6018,
       "name": "Locked",
       "msg": "Deposits are locked for 7 days"
+    },
+    {
+      "code": 6019,
+      "name": "BadTier",
+      "msg": "Unknown risk tier"
     }
   ],
   "types": [
@@ -1628,8 +1723,8 @@
             "type": "f64"
           },
           {
-            "name": "risky",
-            "type": "bool"
+            "name": "tier",
+            "type": "u8"
           },
           {
             "name": "quote_ts",
@@ -1704,8 +1799,8 @@
             "type": "u16"
           },
           {
-            "name": "risky",
-            "type": "bool"
+            "name": "tier",
+            "type": "u8"
           },
           {
             "name": "start_price",
@@ -1891,6 +1986,37 @@
             "type": "u64"
           },
           {
+            "name": "rug_rate_bps",
+            "type": {
+              "array": [
+                "u16",
+                4
+              ]
+            }
+          },
+          {
+            "name": "tier_premium_bps",
+            "type": {
+              "array": [
+                "u16",
+                4
+              ]
+            }
+          },
+          {
+            "name": "rate_samples",
+            "type": {
+              "array": [
+                "u32",
+                4
+              ]
+            }
+          },
+          {
+            "name": "rates_ts",
+            "type": "i64"
+          },
+          {
             "name": "bump",
             "type": "u8"
           }
@@ -1903,15 +2029,19 @@
         "kind": "struct",
         "fields": [
           {
-            "name": "base_premium_bps",
+            "name": "min_premium_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_premium_bps",
+            "type": "u16"
+          },
+          {
+            "name": "margin_bps",
             "type": "u16"
           },
           {
             "name": "util_premium_bps",
-            "type": "u16"
-          },
-          {
-            "name": "risk_premium_bps",
             "type": "u16"
           },
           {
@@ -1989,6 +2119,41 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RatesUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "rug_rate_bps",
+            "type": {
+              "array": [
+                "u16",
+                4
+              ]
+            }
+          },
+          {
+            "name": "premium_bps",
+            "type": {
+              "array": [
+                "u16",
+                4
+              ]
+            }
+          },
+          {
+            "name": "samples",
+            "type": {
+              "array": [
+                "u32",
+                4
+              ]
+            }
           }
         ]
       }

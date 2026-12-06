@@ -11,14 +11,14 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 | | |
 |---|---|
 | Program | `Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD` |
-| Pool PDA | seeds `["v2", "pool"]` |
-| Test USDC mint | `DNmBUKWZDjv4fctphoQ1kkFWXks4brtFujxZdJzXiTLk` |
+| Pool PDA | seeds `["v3", "pool"]` |
+| Test USDC mint | `5FENaeB6UE2iCgDwVu4HFR2Ls3EGMAAga74t3XSgC4Dr` |
 | Keeper | `4kgYQauxTHCsA2oD1a76DscvrNT66FD9SrVdPQjRcVxH` |
 
 ## How it works
 
 - **Anchor program** (`programs/rug_shield`): one USDC pool. `deposit`, `withdraw`, `buy_cover`, `mark_price`, `trigger_rug`, `expire_cover`. Every cover's full payout is locked when it's sold, so the pool is always fully collateralised.
-- **Pricing**: 3% base, rising to 6% as the pool fills to 90%. +1% for coins under 7 days old or under $100k liquidity. Per-coin cap of 10% of the pool, $1,000 max per cover.
+- **Pricing synced to real rug rates**: every coin is put in one of 4 tiers (Established, Solid, Young, Fresh) by pool age and 24h volume from CoinGecko. A weekly backtest (`scripts/backtest.mjs`, run by `.github/workflows/rug-rates.yml`) measures each tier's 7-day rug rate and publishes it onchain with `set_rug_rates`. The program derives the premium with one public formula: `premium = rug rate × 80% payout × 1.3 margin` (2% floor, 30% cap), plus up to 3% as the pool fills. Starts on conservative provisional rates (3 / 6 / 12 / 20 in 100) until the first backtest. Per-coin cap of 10% of the pool, $1,000 max per wallet per coin.
 - **Fees**: 10% of each premium. Half goes to a reserve that takes losses first, half to Rug Shield.
 - **CoinGecko** (`lib/coingecko.mjs`): token pools give a liquidity-weighted price across the top 5 pools. Token info gives the holder spread and the mint, freeze and honeypot flags. Pool OHLCV powers the backtest.
 - **Keeper co-signs `buy_cover`** with the CoinGecko price and risk check. The program verifies the trader's holdings onchain.
@@ -51,6 +51,10 @@ node scripts/dev-api.mjs      # API on :8787
 npx vite web                  # app on :5173
 node scripts/keeper.mjs --loop 60
 ```
+
+## Weekly rate sync (GitHub Actions)
+
+Add repo secrets `CG_API_KEY`, `KEEPER_SECRET` (and optionally `RPC_URL`), then run **Sync rug rates** once from the Actions tab. After that it runs every Monday.
 
 ## Deploy (Netlify)
 

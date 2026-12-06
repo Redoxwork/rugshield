@@ -1,0 +1,35 @@
+# Weekly: re-measure rug rates per tier from CoinGecko and publish them onchain,
+# so premiums stay in sync with how often coins actually rug.
+name: Sync rug rates
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci || npm install
+      - name: Backtest and publish
+        env:
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+          CG_PLAN: pro
+          KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
+          RPC_URL: ${{ secrets.RPC_URL }}
+        run: node scripts/backtest.mjs --write
+      - name: Commit the new numbers for the How It Works page
+        run: |
+          git config user.name "Redoxwork"
+          git config user.email "redoxwork@users.noreply.github.com"
+          git add web/public/backtest.json
+          git diff --cached --quiet || git commit -m "Weekly rug-rate sync" && git push

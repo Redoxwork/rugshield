@@ -6,7 +6,7 @@ import { Connection, Keypair, PublicKey, Transaction, ComputeBudgetProgram } fro
 import { anchor } from "../lib/program.mjs";
 const { Wallet } = anchor;
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { LIVE_CONFIG } from "../lib/config.mjs";
+import { LIVE_CONFIG, PROVISIONAL_RUG_RATES } from "../lib/config.mjs";
 import { getProgram, poolPda, usdcMintPda, vaultPda, positionPda, BN, fromUsdc, decodePool } from "../lib/program.mjs";
 
 const RPC = process.env.RPC_URL || "https://api.devnet.solana.com";
@@ -23,7 +23,7 @@ const pool = poolPda();
 const existing = await connection.getAccountInfo(pool);
 if (!existing) {
   const sig = await program.methods
-    .initPool(LIVE_CONFIG, keeper.publicKey)
+    .initPool(LIVE_CONFIG, keeper.publicKey, PROVISIONAL_RUG_RATES)
     .accounts({ admin: admin.publicKey, pool, usdcMint: usdcMintPda(), vault: vaultPda() })
     .rpc();
   console.log("Pool created:", sig);

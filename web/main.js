@@ -54,6 +54,10 @@ function dur(sec) {
   if (m) return `${m} min`;
   return `${sec}s`;
 }
+const TIER_NAMES = ["Established", "Solid", "Young", "Fresh"];
+const TIER_RULES = ["30+ days old, $250k+ daily volume", "7+ days old, $50k+ daily volume", "under 7 days old or under $50k daily volume", "under 7 days old and under $50k daily volume"];
+const tierName = (t) => TIER_NAMES[t] ?? "?";
+const oneIn = (bps) => { const per100 = bps / 100; return `${per100 % 1 ? per100.toFixed(1) : per100} in 100`; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ---------- toast ----------
@@ -198,7 +202,7 @@ function renderInsure() {
     <div class="page-head">
       <p class="eyebrow">Rug cover · 7 days</p>
       <h1>Hold the memecoin.<br/>Insure the rug.</h1>
-      <p class="lede">Pay about 3%. If the coin crashes 80% and stays there for 6 hours, the pool pays you 80% of what you insured, automatically. No claim form.</p>
+      <p class="lede">Pay a premium set by how often coins like yours really rug (from about 3%). If the coin crashes 80% and stays there for 6 hours, the pool pays you 80% of what you insured, automatically. No claim form.</p>
     </div>
     <div class="grid-2">
       <div>
@@ -256,11 +260,14 @@ function drawCoin() {
   const c = state.coin;
   const ch = c.change24h;
   const img = c.image ? `<img class="coin-img" src="${esc(c.image)}" alt="" />` : `<div class="coin-img">${esc((c.symbol || "?")[0])}</div>`;
+  const p = state.pool;
+  const rate = p?.rugRateBps?.[c.tier];
+  const tierLine = rate != null
+    ? `${tierName(c.tier)} tier · ${oneIn(rate)} coins like this rug within a week → ${pct(p.tierPremiumBps[c.tier])} premium`
+    : "";
   const verdict = !c.eligible
     ? `<div class="verdict no">✕ Can't be covered: it fails ${c.checks.filter((x) => !x.pass).length} safety check(s)</div>`
-    : c.risky
-      ? `<div class="verdict warn">● Coverable, +1% risk premium (young or thin liquidity)</div>`
-      : `<div class="verdict ok">✓ Coverable at the standard rate</div>`;
+    : `<div class="verdict ${c.tier >= 2 ? "warn" : "ok"}">${c.tier >= 2 ? "●" : "✓"} ${esc(tierLine)}</div>`;
   $("#coin-area").innerHTML = `
     <div class="card">
       <div class="coin-head">
@@ -347,7 +354,7 @@ function drawBuy() {
 
 function drawSummary() {
   const c = state.coin, p = state.pool;
-  const q = previewPremium(p, c.coinLocked || 0, state.insureValue, c.risky, c.holder?.insuredValue || 0);
+  const q = previewPremium(p, c.coinLocked || 0, state.insureValue, c.tier, c.holder?.insuredValue || 0);
   const el = $("#summary");
   if (!q || q.error) { el.innerHTML = `<div class="verdict no">${esc(q?.error || "Can't price this")}</div>`; $("#buy").disabled = true; return; }
   $("#buy").disabled = false;
@@ -355,7 +362,7 @@ function drawSummary() {
   const line = sp * (1 - p.cfg.triggerDropBps / 10_000);
   el.innerHTML = `
     <div class="payout-box">
-      <div><div class="k">You pay</div><div class="n">${usd(q.premium)}</div><div class="k">${pct(q.premiumBps)} premium</div></div>
+      <div><div class="k">You pay</div><div class="n">${usd(q.premium)}</div><div class="k">${pct(q.premiumBps)} · ${tierName(c.tier)} tier</div></div>
       <div class="pay"><div class="k">If it rugs, you get</div><div class="n">${usd(q.payout)}</div><div class="k">${pct(p.cfg.payoutBps)} of insured</div></div>
     </div>
     <div class="row"><span class="muted">Start price${sp < c.price * 0.999 ? " (6h average, lower than now)" : ""}</span><b>${price(sp)}</b></div>
@@ -425,7 +432,8 @@ async function renderPool() {
 
 async function drawPool() {
   const p = await loadPool();
-  const premRate = p.cfg.basePremiumBps + Math.floor((p.cfg.utilPremiumBps * Math.min(p.utilization * 10_000, p.cfg.maxUtilBps)) / p.cfg.maxUtilBps);
+  const ramp = Math.floor((p.cfg.utilPremiumBps * Math.min(p.utilization * 10_000, p.cfg.maxUtilBps)) / p.cfg.maxUtilBps);
+  const premLo = Math.min(...p.tierPremiumBps) + ramp, premHi = Math.max(...p.tierPremiumBps) + ramp;
   const full = p.utilization * 10_000 >= p.cfg.maxUtilBps;
   $("#pool-stats").innerHTML = `
     <div class="grid-4">
@@ -437,7 +445,7 @@ async function drawPool() {
     <div class="card" style="margin-top:14px">
       <div class="card-title"><h3>Pool usage</h3><span class="mono ${full ? "red" : "lime"}">${full ? "FULL" : (p.utilization * 100).toFixed(1) + "% used"}</span></div>
       <div class="util-bar"><div class="util-fill" style="width:${Math.min(100, p.utilization * 100)}%"></div><div class="util-mark" style="left:${p.cfg.maxUtilBps / 100}%"></div></div>
-      <div class="util-legend"><span>0%</span><span>premium now ${pct(premRate)}</span><span class="red">full at ${pct(p.cfg.maxUtilBps)}</span></div>
+      <div class="util-legend"><span>0%</span><span>premiums now ${pct(premLo)}–${pct(premHi)} by tier</span><span class="red">full at ${pct(p.cfg.maxUtilBps)}</span></div>
     </div>`;
 
   const form = $("#pool-form");
@@ -597,14 +605,17 @@ async function drawCovers() {
 // ======================================================================
 async function renderHow() {
   const p = state.pool || (await loadPool().catch(() => null));
-  const cfg = p?.cfg || { basePremiumBps: 300, utilPremiumBps: 300, riskPremiumBps: 100, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 21600, backerLockSecs: 604800 };
+  const rates = p?.rugRateBps || [300, 600, 1200, 2000];
+  const prems = p?.tierPremiumBps || [312, 624, 1248, 2080];
+  const provisional = !p?.ratesTs || !(p.rateSamples || []).some((n) => n > 0);
+  const cfg = p?.cfg || { minPremiumBps: 200, maxPremiumBps: 3000, marginBps: 13000, utilPremiumBps: 300, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 21600, backerLockSecs: 604800 };
   app.innerHTML = `
     <div class="page-head"><p class="eyebrow">How it works</p><h1>Insurance that settles itself.</h1>
     <p class="lede">No claims, no adjusters, no votes. A coin either crashed or it didn't, and CoinGecko's onchain prices say which.</p></div>
 
     <div class="cycle">
       <div class="step"><h3>Backers fund the pool</h3><p>They deposit USDC to earn premiums.</p></div>
-      <div class="step"><h3>Traders buy cover</h3><p>About ${pct(cfg.basePremiumBps)} for ${dur(cfg.coverSecs)} on a memecoin they hold.</p></div>
+      <div class="step"><h3>Traders buy cover</h3><p>A premium set by how often coins like theirs actually rug, for ${dur(cfg.coverSecs)}.</p></div>
       <div class="step"><h3>The keeper watches</h3><p>Every 15 min it checks the coin's price across its top pools on CoinGecko.</p></div>
       <div class="step"><h3>The cover settles</h3><p>Automatically, onchain, one of two ways.</p></div>
     </div>
@@ -617,8 +628,7 @@ async function renderHow() {
       <div class="card">
         <h2 style="margin-bottom:12px">The numbers</h2>
         <table class="nums">
-          <tr><td>Premium</td><td>${pct(cfg.basePremiumBps)} → ${pct(cfg.basePremiumBps + cfg.utilPremiumBps)} as pool fills</td></tr>
-          <tr><td>Risk add-on (coin &lt; 7 days old or &lt; $100k liquidity)</td><td>+${pct(cfg.riskPremiumBps)}</td></tr>
+          <tr><td>Premium</td><td>by tier (below), +up to ${pct(cfg.utilPremiumBps)} as pool fills</td></tr>
           <tr><td>Cover length</td><td>${dur(cfg.coverSecs)}</td></tr>
           <tr><td>Waiting period</td><td>${dur(cfg.waitSecs)}</td></tr>
           <tr><td>Rug trigger</td><td>−${pct(cfg.triggerDropBps)} for ${dur(cfg.sustainSecs)}</td></tr>
@@ -648,6 +658,20 @@ async function renderHow() {
       </div>
     </div>
 
+    <div class="section">
+      <h2>Premiums synced to real rug rates</h2>
+      <p class="muted" style="margin:-8px 0 16px;max-width:720px">Every coin is put in a tier using CoinGecko data. Each week we measure how often coins in each tier really rugged, publish the rates onchain, and the program sets the premium with one public formula:</p>
+      <div class="card" style="margin-bottom:14px;text-align:center"><span class="mono" style="font-size:clamp(14px,2.4vw,20px)">premium = rug rate × ${pct(cfg.payoutBps)} payout × ${(cfg.marginBps / 10_000).toFixed(1)} safety margin</span>
+        <div class="muted" style="font-size:13px;margin-top:6px">${pct(cfg.minPremiumBps)} floor · ${pct(cfg.maxPremiumBps)} cap · backers come out ahead on average whatever the rug rate is</div></div>
+      <div class="card">
+        <table class="nums tiers">
+          <tr><td class="muted">Tier</td><td class="muted" style="text-align:left;font-family:var(--body);font-weight:400">Rug rate (7 days)</td><td class="muted">Premium</td></tr>
+          ${TIER_NAMES.map((n, i) => `<tr><td><b>${n}</b><div class="muted" style="font-size:12px">${TIER_RULES[i]}</div></td><td style="text-align:left">${oneIn(rates[i])}${p?.rateSamples?.[i] ? ` <span class="muted" style="font-weight:400">· ${p.rateSamples[i]} coins measured</span>` : ""}</td><td class="lime">${pct(prems[i])}</td></tr>`).join("")}
+        </table>
+        <p class="muted" style="font-size:12px;margin:12px 0 0">${provisional ? "Provisional rates: set conservatively high until the first CoinGecko backtest runs." : `Last measured ${new Date(p.ratesTs * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} from CoinGecko onchain OHLCV.`}</p>
+      </div>
+    </div>
+
     <div class="section" id="backtest"></div>
 
     <div class="section card">
@@ -661,14 +685,14 @@ async function renderHow() {
 async function drawBacktest() {
   const el = $("#backtest");
   const bt = await fetch("/backtest.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!el || !bt) return;
+  if (!el || !bt?.tiers) return;
   el.innerHTML = `
-    <h2>Priced from real rugs</h2>
-    <p class="muted" style="margin:-8px 0 16px">We replayed ${bt.sample} recent Solana memecoin pools with CoinGecko onchain OHLCV, applying the same rules a cover would.</p>
+    <h2>The latest measurement</h2>
+    <p class="muted" style="margin:-8px 0 16px">${esc(bt.note || "")}</p>
     <div class="bt-grid">
-      <div class="stat"><div class="k">Coins that passed the checks</div><div class="n">${bt.eligible}</div><div class="s">of ${bt.sample} pools</div></div>
-      <div class="stat"><div class="k">Rugged within 7 days</div><div class="n red">${(bt.rugRate * 100).toFixed(1)}%</div><div class="s">${bt.rugs} coins hit the trigger</div></div>
-      <div class="stat"><div class="k">Break-even premium</div><div class="n lime">${(bt.breakEven * 100).toFixed(1)}%</div><div class="s">rug rate × 80% payout</div></div>
+      <div class="stat"><div class="k">Pools sampled</div><div class="n">${bt.pools}</div><div class="s">dead ones included</div></div>
+      <div class="stat"><div class="k">Covers replayed</div><div class="n">${bt.entries}</div><div class="s">at pool ages 1–60 days</div></div>
+      <div class="stat"><div class="k">Would have paid out</div><div class="n red">${bt.rugs}</div><div class="s">${bt.entries ? ((bt.rugs / bt.entries) * 100).toFixed(1) : 0}% of covers</div></div>
     </div>
     ${bt.examples?.length ? `<div class="card bt-list"><h3 style="font-family:var(--display);color:var(--text);margin-bottom:8px">Rugs a cover would have paid</h3>${bt.examples.map((x) => `<div><span>${esc(x.name)}</span><span class="red">${x.drop}</span></div>`).join("")}</div>` : ""}
     <p class="muted" style="font-size:12px;margin-top:10px">Snapshot ${esc(bt.at?.slice(0, 10) || "")}. ${esc(bt.note || "")}</p>`;
