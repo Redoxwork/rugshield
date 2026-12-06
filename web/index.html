@@ -3,47 +3,60 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Rug Shield — rug cover for Solana memecoins</title>
-  <meta name="description" content="Parametric rug insurance for long-tail Solana memecoins, settled with CoinGecko onchain prices." />
+  <title>Rug Shield: rug cover for Solana memecoins</title>
+  <meta name="description" content="Insure a Solana memecoin you hold. If it rugs, the pool pays you automatically, settled with CoinGecko onchain prices." />
   <link rel="icon" href="/shield.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,100,400&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <div class="devnet-bar">
-    <span><b>Devnet demo</b> · test USDC · no real money</span>
-    <button class="link-btn" id="faucet-usdc">Get 1,000 test USDC</button>
+  <!-- Ink filter: makes stamps look pressed by hand, not drawn by a computer -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="ink">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -0.9 1.38" result="mask" />
+      <feComposite in="SourceGraphic" in2="mask" operator="in" result="speckled" />
+      <feTurbulence type="turbulence" baseFrequency="0.04" numOctaves="1" seed="3" result="w" />
+      <feDisplacementMap in="speckled" in2="w" scale="1.6" />
+    </filter>
+  </svg>
+
+  <div class="slip">
+    <span>This is the devnet demo. Everything runs on test USDC.</span>
+    <button class="slip-btn" id="faucet-usdc">Get 1,000 test USDC</button>
   </div>
 
   <header class="top">
-    <a class="brand" href="#insure">
-      <img src="/shield.svg" alt="" width="28" height="28" />
+    <a class="brand" href="#insure" aria-label="Rug Shield home">
+      <img src="/shield.svg" alt="" width="30" height="34" />
       <span>Rug Shield</span>
     </a>
     <nav class="tabs" id="tabs">
-      <a href="#insure" data-tab="insure">Insure</a>
-      <a href="#pool" data-tab="pool">Pool</a>
-      <a href="#covers" data-tab="covers">My Covers</a>
-      <a href="#how" data-tab="how">How It Works</a>
+      <a href="#insure" data-tab="insure">Insure a coin</a>
+      <a href="#pool" data-tab="pool">The pool</a>
+      <a href="#covers" data-tab="covers">My covers</a>
+      <a href="#how" data-tab="how">Policy terms</a>
     </nav>
     <div class="wallet">
       <span class="usdc-pill hidden" id="usdc-pill"></span>
-      <button class="btn btn-ghost" id="connect">Connect wallet</button>
+      <button class="btn btn-line" id="connect">Connect wallet</button>
     </div>
   </header>
+
+  <div class="tape" id="tape" aria-label="Live memecoin prices from CoinGecko">
+    <div class="tape-track" id="tape-track"></div>
+  </div>
 
   <main id="app"></main>
 
   <footer class="foot">
-    <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" class="cg-credit">
-      Data by <b>CoinGecko API</b>
-    </a>
-    <span>Built on Solana · program <a id="program-link" target="_blank" rel="noopener"></a></span>
+    <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" class="cg-credit">Data by <b>CoinGecko API</b></a>
+    <span>Settled on Solana by program <a id="program-link" target="_blank" rel="noopener"></a></span>
   </footer>
 
-  <div class="toast hidden" id="toast"></div>
+  <div class="toast hidden" id="toast" role="status"></div>
   <script type="module" src="./main.js"></script>
 </body>
 </html>
