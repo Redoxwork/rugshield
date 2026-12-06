@@ -2,11 +2,9 @@
   command = "npm run build"
   publish = "dist"
 
+[build.environment]
+  NODE_VERSION = "22"
+
 [functions]
   node_bundler = "esbuild"
   included_files = ["lib/idl.json"]
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
