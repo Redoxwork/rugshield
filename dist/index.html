@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rug Shield — rug cover for Solana memecoins</title>
+  <meta name="description" content="Parametric rug insurance for long-tail Solana memecoins, settled with CoinGecko onchain prices." />
+  <link rel="icon" href="/shield.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="/assets/index-qik658DM.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-C9GBj3yG.css">
+</head>
+<body>
+  <div class="devnet-bar">
+    <span><b>Devnet demo</b> · test USDC · no real money</span>
+    <button class="link-btn" id="faucet-usdc">Get 1,000 test USDC</button>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="#insure">
+      <img src="/shield.svg" alt="" width="28" height="28" />
+      <span>Rug Shield</span>
+    </a>
+    <nav class="tabs" id="tabs">
+      <a href="#insure" data-tab="insure">Insure</a>
+      <a href="#pool" data-tab="pool">Pool</a>
+      <a href="#covers" data-tab="covers">My Covers</a>
+      <a href="#how" data-tab="how">How It Works</a>
+    </nav>
+    <div class="wallet">
+      <span class="usdc-pill hidden" id="usdc-pill"></span>
+      <button class="btn btn-ghost" id="connect">Connect wallet</button>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="foot">
+    <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" class="cg-credit">
+      Data by <b>CoinGecko API</b>
+    </a>
+    <span>Built on Solana · program <a id="program-link" target="_blank" rel="noopener"></a></span>
+  </footer>
+
+  <div class="toast hidden" id="toast"></div>
+</body>
+</html>
