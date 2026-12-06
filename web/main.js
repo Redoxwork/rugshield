@@ -198,8 +198,8 @@ function route() {
 // SHARED PAPERWORK
 // ======================================================================
 // Hand-drawn marks for the underwriter's checklist (slightly uneven on purpose).
-const TICK = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.8c1.6 1.2 3 2.7 4.2 4.6 2.2-4.9 5-8.7 9-11.6" fill="none" stroke="#5a3e9e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const CROSS = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4.8c3.6 3.2 7.2 6.9 11 10.6M15.6 4.4C12 8.1 8.5 11.6 4.3 15.5" fill="none" stroke="#b0132b" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+const TICK = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.8c1.6 1.2 3 2.7 4.2 4.6 2.2-4.9 5-8.7 9-11.6" fill="none" style="stroke:var(--violet)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CROSS = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 4.8c3.6 3.2 7.2 6.9 11 10.6M15.6 4.4C12 8.1 8.5 11.6 4.3 15.5" fill="none" style="stroke:var(--carmine)" stroke-width="2.4" stroke-linecap="round"/></svg>`;
 const fmtDate = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const coverNo = (id) => "RS-" + String(id).padStart(6, "0");
 
@@ -248,13 +248,12 @@ function renderInsure() {
           <div><b>6 hours</b>below the line before it counts</div>
         </div>
       </div>
-      <div id="specimen">${certificate({
-        no: "Specimen",
-        sym: "WIF", name: "dogwifhat",
-        fields: [["Insured", "$500.00"], ["Premium paid", "$15.60"], ["Start price", "$0.1247"], ["Rug line", "$0.0249"], ["Covered", "6 Dec – 13 Dec"], ["Pays if it rugs", "$400.00"]],
-        stamp: `<div class="stamp carmine land">RUGGED<small>PAID $400.00</small></div>`,
-      })}</div>
+      <div><div id="specimen">${specimen()}</div><p class="specimen-note">A specimen certificate. The WIF price on it is live.</p></div>
     </section>
+    <div class="ledger-strip" id="ledger-strip">
+      <div><b>–</b><span>in the pool</span></div><div><b>–</b><span>covers sold</span></div>
+      <div><b>–</b><span>live right now</span></div><div><b>–</b><span>paid out on rugs</span></div>
+    </div>
 
     <div class="grid-2">
       <div>
@@ -272,9 +271,29 @@ function renderInsure() {
     </div>`;
   $("#search").onsubmit = (e) => { e.preventDefault(); lookup($("#mint").value.trim()); };
   app.querySelectorAll(".picks button").forEach((c) => (c.onclick = () => { $("#mint").value = c.dataset.m; lookup(c.dataset.m); }));
-  if (state.pool) $("#hero-prem").textContent = `from ${pct(Math.min(...state.pool.tierPremiumBps))}`;
-  else loadPool().then((p) => { const el = $("#hero-prem"); if (el) el.textContent = `from ${pct(Math.min(...p.tierPremiumBps))}`; }).catch(() => {});
+  const fillPool = (p) => {
+    const hp = $("#hero-prem"); if (hp) hp.textContent = `from ${pct(Math.min(...p.tierPremiumBps))}`;
+    const ls = $("#ledger-strip"); if (!ls) return;
+    ls.innerHTML = `<div><b>${usd0(p.capacity)}</b><span>in the pool</span></div><div><b>${p.coverCount}</b><span>covers sold</span></div>
+      <div><b>${p.activeCovers}</b><span>live right now</span></div><div><b class="carmine">${usd0(p.totalPaid)}</b><span>paid out on ${p.rugsPaid} rug${p.rugsPaid === 1 ? "" : "s"}</span></div>`;
+    const sp = $("#specimen"); if (sp) sp.innerHTML = specimen(true);
+  };
+  if (state.pool) fillPool(state.pool);
+  loadPool().then(fillPool).catch(() => {});
   if (state.coin) { $("#mint").value = state.coin.mint; drawCoin(); }
+}
+
+/** Hero specimen: a real-looking WIF certificate, priced from the live tape. */
+function specimen(still = false) {
+  const wif = state.tape?.find((r) => r.mint === QUICK[1].m);
+  const start = wif?.price ?? 0.1247;
+  const prem = (state.pool?.tierPremiumBps?.[0] ?? 312) / 10_000;
+  const now = Date.now() / 1000;
+  return certificate({
+    no: "Specimen", sym: "WIF", name: "dogwifhat",
+    fields: [["Insured", "$500.00"], ["Premium paid", usd(500 * prem)], ["Start price", price(start)], ["Rug line", price(start * 0.2)], ["Covered", `${fmtDate(now)} – ${fmtDate(now + 7 * 86400)}`], ["Pays if it rugs", "$400.00"]],
+    stamp: `<div class="stamp carmine ${still ? "" : "land"}">RUGGED<small>PAID $400.00</small></div>`,
+  });
 }
 
 function sideExplain() {
@@ -725,6 +744,9 @@ async function loadTape() {
   try {
     const rows = await api(`tape?mints=${QUICK.map((q) => q.m).join(",")}`);
     if (!rows.length) return;
+    const first = !state.tape;
+    state.tape = rows;
+    const sp = $("#specimen"); if (sp && first) sp.innerHTML = specimen(true);
     const item = (r) => `<span class="tape-item"><b>${esc(r.symbol)}</b>${price(r.price)} <span class="${r.change24h >= 0 ? "tape-up" : "tape-down"}">${r.change24h == null ? "" : (r.change24h >= 0 ? "▲" : "▼") + Math.abs(r.change24h).toFixed(1) + "%"}</span></span>`;
     const once = rows.map(item).join("") + `<span class="tape-item">Data by CoinGecko API</span>`;
     track.innerHTML = `<span class="tape-half">${once}</span><span class="tape-half" aria-hidden="true">${once}</span>`;
