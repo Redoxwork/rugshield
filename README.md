@@ -46,7 +46,7 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 
 ```bash
 npm install
-cp .env.example .env          # add CG_API_KEY, CG_PLAN=pro
+cp .env.example .env          # add CG_API_KEY (Demo or Analyst key, detected automatically)
 node scripts/dev-api.mjs      # API on :8787
 npx vite web                  # app on :5173
 node scripts/keeper.mjs --loop 60
@@ -60,7 +60,7 @@ Add repo secrets `CG_API_KEY`, `KEEPER_SECRET` (and optionally `RPC_URL`), then 
 
 1. Push this repo to GitHub (Netlify ignores `keeper-keypair.json` and `.env`; never commit them).
 2. Import it in Netlify. `netlify.toml` already sets the build and functions.
-3. Environment variables: `CG_API_KEY`, `CG_PLAN=pro`, `KEEPER_SECRET` (the JSON array from `keeper-keypair.json`), optionally `RPC_URL` (a Helius devnet URL avoids public-RPC rate limits).
+3. Environment variables: `CG_API_KEY` (Demo or Analyst key), `KEEPER_SECRET` (the JSON array from `keeper-keypair.json`), optionally `RPC_URL` (a Helius devnet URL avoids public-RPC rate limits).
 4. The `keeper` function runs every 15 minutes automatically.
 
 ## Scripts

@@ -76,6 +76,11 @@ function replay(candles, entryT) {
 const now = Math.floor(Date.now() / 1000);
 const pools = await samplePools();
 console.log(`sampled ${pools.length} Solana pools`);
+if (!pools.length) {
+  // Megafilter is Analyst-only: a Demo key gets nothing here. Keep the current rates.
+  console.error("No pools sampled (Megafilter needs the Analyst key). Nothing published.");
+  process.exit(1);
+}
 
 const stats = TIERS.map(() => ({ n: 0, rugs: 0 }));
 const examples = [];

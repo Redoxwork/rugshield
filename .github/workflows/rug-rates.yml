@@ -23,7 +23,6 @@ jobs:
       - name: Backtest and publish
         env:
           CG_API_KEY: ${{ secrets.CG_API_KEY }}
-          CG_PLAN: pro
           KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
           RPC_URL: ${{ secrets.RPC_URL }}
         run: node scripts/backtest.mjs --write
