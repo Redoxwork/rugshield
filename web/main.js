@@ -303,7 +303,7 @@ function sideExplain() {
       <li><b>We check the coin</b> against CoinGecko: age, liquidity, holders, mint and freeze rights. Obvious rugs are refused.</li>
       <li><b>You choose an amount</b> up to what you hold, max $1,000. The pool locks your full payout straight away.</li>
       <li><b>Cover starts an hour later</b> and runs for 7 days.</li>
-      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything. A rug means the coin falls 80% more than the memecoin market, so a market-wide crash isn't a rug. The covered coins go to the pool as salvage.</li>
+      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything. A rug means the coin falls 80% more than the memecoin market, so a market-wide crash isn't a rug. Only then do the covered coins leave your wallet: they go to the pool as salvage.</li>
     </ol>
   </div>`;
 }
@@ -406,7 +406,7 @@ function drawBuy() {
       <div class="range-ends"><span>$10</span><span>${usd0(max)}</span></div>
       <div id="summary"></div>
       <button class="btn btn-ink btn-big" id="buy">Buy cover</button>
-      <p class="fine">Keep the coin in this wallet. If you sell before a rug, you're paid only for what you still hold. The premium isn't refunded. Your wallet will ask you to let the pool move these coins: it only can if a rug is paid, when they go to the pool as salvage, like an insurer keeping a written-off car.</p>
+      <p class="fine">Keep the coin in this wallet. If you sell before a rug, you're paid only for what you still hold. The premium isn't refunded. <b>Your coins never leave your wallet unless it rugs and you get paid.</b> Then they go to the pool as salvage, like an insurer keeping a written-off car. That's why your wallet asks you to approve it once.</p>
     </div>`;
   const slider = $("#slider");
   const update = () => {
