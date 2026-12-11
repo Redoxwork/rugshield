@@ -70,7 +70,7 @@ function replay(candles, entryT) {
     } else belowSince = null;
   }
   // Trading stopped while below the line (no candles = nobody can sell) → rug.
-  if (belowSince != null && end - belowSince >= SUSTAIN) return { vol24, rug: true, drop: minP / entry.c - 1 };
+  if (belowSince != null && end + SUSTAIN - belowSince >= SUSTAIN) return { vol24, rug: true, drop: minP / entry.c - 1 };
   return { vol24, rug: false, drop: minP / entry.c - 1 };
 }
 
