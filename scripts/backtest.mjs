@@ -61,9 +61,10 @@ function replay(candles, entryT) {
   const start = entryT + WAIT, end = entryT + WAIT + COVER;
   let belowSince = null, minP = entry.c;
   for (const c of candles) {
-    if (c.t <= start || c.t > end) continue;
+    if (c.t <= start || c.t > end + SUSTAIN) continue; // a drop that starts in the week may finish confirming after it
     minP = Math.min(minP, c.c);
     if (c.c <= line) {
+      if (belowSince == null && c.t > end) continue; // drops starting after the week don't count
       belowSince ??= c.t;
       if (c.t - belowSince >= SUSTAIN) return { vol24, rug: true, drop: minP / entry.c - 1 };
     } else belowSince = null;
@@ -90,7 +91,7 @@ for (const p of pools) {
   for (const d of ENTRY_AGES_D) {
     const entryT = created + d * 24 * H;
     if (entryT + WAIT + COVER + SUSTAIN > now) continue;
-    const before = entryT + WAIT + COVER + H;
+    const before = entryT + WAIT + COVER + SUSTAIN + H;
     const o = await cg(`/networks/solana/pools/${a.address}/ohlcv/hour?aggregate=1&limit=230&before_timestamp=${before}&currency=usd&token=base`).catch(() => null);
     await sleep(PACE);
     const candles = (o?.data?.attributes?.ohlcv_list || []).map((c) => ({ t: c[0], c: Number(c[4]), v: Number(c[5]) })).sort((x, y) => x.t - y.t);
