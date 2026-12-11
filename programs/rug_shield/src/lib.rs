@@ -488,7 +488,7 @@ pub struct PoolConfig {
     pub max_cover_usdc: u64,     // 1,000 USDC
     pub cover_secs: i64,         // 7 days
     pub wait_secs: i64,          // 1 hour
-    pub sustain_secs: i64,       // 6 hours
+    pub sustain_secs: i64,       // 24 hours
     pub backer_lock_secs: i64,   // 7 days after each deposit
 }
 

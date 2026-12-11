@@ -2,7 +2,7 @@
 
 Parametric rug insurance for long-tail Solana memecoins, settled with CoinGecko onchain prices.
 
-Backers deposit USDC into a protection pool and earn premiums. Traders pay about 3% for 7 days of cover on a memecoin they hold. A keeper checks the coin's price on CoinGecko every 15 minutes. If the coin stays 80%+ below its cover-start price for 6 straight hours, the program pays the trader 80% of the insured value. No claims, no votes.
+Backers deposit USDC into a protection pool and earn premiums. Traders pay about 3% for 7 days of cover on a memecoin they hold. A keeper checks the coin's price on CoinGecko every 15 minutes. If the coin stays 80%+ below its cover-start price for 24 straight hours, the program pays the trader 80% of the insured value. No claims, no votes.
 
 **Data by [CoinGecko API](https://www.coingecko.com/en/api)**
 
@@ -22,7 +22,7 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 - **Fees**: 10% of each premium. Half goes to a reserve that takes losses first, half to Rug Shield.
 - **CoinGecko** (`lib/coingecko.mjs`): token pools give a liquidity-weighted price across the top 5 pools. Token info gives the holder spread and the mint, freeze and honeypot flags. Pool OHLCV powers the backtest.
 - **Keeper co-signs `buy_cover`** with the CoinGecko price and risk check. The program verifies the trader's holdings onchain.
-- **Rug trigger is checkable onchain**: the keeper writes `below_since` when the price crosses the line, and `trigger_rug` only pays if it's been ≥ 6h.
+- **Rug trigger is checkable onchain**: the keeper writes `below_since` when the price crosses the line, and `trigger_rug` only pays if it's been ≥ 24h.
 - **Devnet copies**: each real mainnet coin gets a "mirror" mint (PDA `["mirror", mainnet_mint]`), so testers can hold the coin while it's priced live from CoinGecko.
 
 ## Loopholes closed

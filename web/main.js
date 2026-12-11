@@ -241,11 +241,11 @@ function renderInsure() {
     <section class="hero">
       <div>
         <h1>Hold the memecoin. Insure the rug.</h1>
-        <p class="lede">Pay a small premium on a Solana memecoin you hold. If it crashes 80% and stays down for 6 hours, you get 80% of what you insured back, automatically. No claim form, no one to convince.</p>
+        <p class="lede">Pay a small premium on a Solana memecoin you hold. If it crashes 80% and stays down for 24 hours, you get 80% of what you insured back, automatically. No claim form, no one to convince.</p>
         <div class="hero-note">
           <div><b id="hero-prem">from 3.12%</b>premium for 7 days</div>
           <div><b>80%</b>of what you insured, paid on a rug</div>
-          <div><b>6 hours</b>below the line before it counts</div>
+          <div><b>24 hours</b>below the line before it counts</div>
         </div>
       </div>
       <div><div id="specimen">${specimen()}</div><p class="specimen-note">A specimen certificate. The WIF price on it is live.</p></div>
@@ -678,7 +678,7 @@ async function renderHow() {
   const rates = p?.rugRateBps || [300, 600, 1200, 2000];
   const prems = p?.tierPremiumBps || [312, 624, 1248, 2080];
   const provisional = !p?.ratesTs || !(p.rateSamples || []).some((n) => n > 0);
-  const cfg = p?.cfg || { minPremiumBps: 200, maxPremiumBps: 3000, marginBps: 13000, utilPremiumBps: 300, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 21600, backerLockSecs: 604800 };
+  const cfg = p?.cfg || { minPremiumBps: 200, maxPremiumBps: 3000, marginBps: 13000, utilPremiumBps: 300, maxUtilBps: 9000, payoutBps: 8000, feeBps: 1000, reserveShareBps: 5000, coinCapBps: 1000, triggerDropBps: 8000, maxCoverUsdc: 1000, coverSecs: 604800, waitSecs: 3600, sustainSecs: 86400, backerLockSecs: 604800 };
   app.innerHTML = `
     <div class="page-head"><h1>Policy terms</h1>
     <p class="lede">Insurance that settles itself. A coin either crashed or it didn't, and CoinGecko's onchain prices decide which. Here is everything the program enforces.</p></div>

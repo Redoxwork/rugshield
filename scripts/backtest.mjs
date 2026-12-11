@@ -4,7 +4,7 @@
 // Method: sample Solana pools of many ages with Megafilter (dead pools included). For each pool,
 // replay "buy cover" at several pool ages (1, 3, 7, 14, 30, 60 days). At each entry:
 //   tier  = same rule the live app uses (pool age + 24h volume before entry)
-//   rug   = after a 1h wait, the price stays ≥80% below entry for 6h within 7 days
+//   rug   = after a 1h wait, the price stays ≥80% below entry for 24h, starting within 7 days
 //           (or trading stops entirely while below the line = liquidity pulled)
 // Rates are smoothed toward a conservative prior so thin tiers can't get cheap by luck.
 //
@@ -15,7 +15,7 @@ import { TIERS, classifyTier, PROVISIONAL_RUG_RATES, LIVE_CONFIG } from "../lib/
 
 const WRITE = process.argv.includes("--write");
 const H = 3600;
-const DROP = 0.8, SUSTAIN = 6 * H, WAIT = H, COVER = 7 * 24 * H;
+const DROP = 0.8, SUSTAIN = 24 * H, WAIT = H, COVER = 7 * 24 * H;
 const ENTRY_AGES_D = [1, 3, 7, 14, 30, 60];
 const PRIOR_WEIGHT = 20; // prior counts as 20 coins at the provisional rate
 const MIN_VOL24 = 5_000; // ignore entries with basically no trading (not coverable anyway)
