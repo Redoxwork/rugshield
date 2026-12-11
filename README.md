@@ -15,6 +15,34 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 | Test USDC mint | `5FENaeB6UE2iCgDwVu4HFR2Ls3EGMAAga74t3XSgC4Dr` |
 | Keeper | `4kgYQauxTHCsA2oD1a76DscvrNT66FD9SrVdPQjRcVxH` |
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Insure](docs/screens/1-insure.jpg) | ![Coin checks](docs/screens/2-coin-checks.jpg) |
+| ![Pool](docs/screens/3-pool.jpg) | ![Policy and rates](docs/screens/4-policy-and-rates.jpg) |
+
+## How CoinGecko API is used
+
+CoinGecko onchain data drives every decision Rug Shield makes. All calls go through `lib/coingecko.mjs`, server-side only (Netlify functions), so no key ever reaches the browser.
+
+| What | Endpoint | Used for |
+|---|---|---|
+| Coin's pools | `/onchain/networks/solana/tokens/{mint}/pools` | Liquidity-weighted price across the top 5 pools (one drained pool can't fake a rug), used for quotes, the keeper's 15-minute checks and the live ticker; liquidity check; pool age + 24h volume → risk class |
+| Token info | `/onchain/networks/solana/tokens/{mint}/info` | Top-10 holder share, mint and freeze authority, honeypot flag (underwriter's checks) |
+| Pool OHLCV | `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | Pump-proof start price (lower of live and 6h average), the market crash rule (BONK, WIF, POPCAT, FARTCOIN, PENGU, TRUMP basket), weekly rug-rate backtest |
+| Megafilter | `/onchain/pools/megafilter` | Sampling Solana pools for the rug-rate backtest |
+
+CoinGecko is credited wherever its data appears ("Data by CoinGecko API" in the ticker, footer, coin checks and certificates). Works with the hackathon Analyst key or a free Demo key (detected automatically).
+
+## How Solana is used
+
+- **Anchor program** on devnet (`Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD`) holds the USDC pool, sells covers, locks every payout, prices premiums from onchain rug rates, and pays rugs. Nothing is decided off-chain except the price facts the keeper writes.
+- **Traders connect a wallet** (Phantom or Solflare) and sign one `buy_cover` transaction. The program checks onchain that the wallet holds the coin, takes the premium in USDC, and gets the salvage approval.
+- **Backers sign** `deposit` / `withdraw` and get pool shares (PDA position accounts).
+- **Keeper** (Netlify scheduled function) signs `mark_price` and `trigger_rug`; payouts and salvage transfers happen inside the program.
+- **Devnet mirrors** of real coins (PDA mints) let anyone test with live CoinGecko prices and no real money.
+
 ## How it works
 
 - **Anchor program** (`programs/rug_shield`): one USDC pool. `deposit`, `withdraw`, `buy_cover`, `mark_price`, `trigger_rug`, `expire_cover`. Every cover's full payout is locked when it's sold, so the pool is always fully collateralised.
