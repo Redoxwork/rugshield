@@ -42,6 +42,18 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 
 `node scripts/attack-test.mjs` runs each attack against devnet (bypassing the API) and checks the program blocks it.
 
+## Market crash rule
+
+Rug Shield covers rugs, not market-wide crashes. The keeper measures the memecoin market as the median price move of BONK, WIF, POPCAT, FARTCOIN, PENGU and TRUMP (CoinGecko onchain prices) since the cover was bought. If the market is down, the coin's price is divided by the market's move before it's checked against the 80% line, so the coin has to fall 80% *more than the market* (market down 30% → coin must fall 86%). A flat or rising market changes nothing. If fewer than 3 basket prices are available, no adjustment is made. Code: `lib/market.mjs`.
+
+## Why this isn't a Ponzi
+
+- **No promised return.** Backers earn only from premiums on covers that ended without a rug.
+- **Payouts never come from new deposits.** Each cover's full payout is locked in the vault the moment it's sold. The pool stops selling at 90% full, and one coin can use at most 10% of it.
+- **Backers can lose money.** When a covered coin rugs, the reserve pays first, then backers take the loss. That's the risk the premiums pay for.
+- **No early exit.** Deposits stay in for 7 days, and withdrawals already count any rug being confirmed.
+- **Everything is onchain.** Pool balance, locked payouts, premiums and claims are read straight from the program.
+
 ## Run locally
 
 ```bash

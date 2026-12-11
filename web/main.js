@@ -241,7 +241,7 @@ function renderInsure() {
     <section class="hero">
       <div>
         <h1>Hold the memecoin. Insure the rug.</h1>
-        <p class="lede">Pay a small premium on a Solana memecoin you hold. If it crashes 80% and stays down for 6 hours, the pool pays you automatically. No claim form, no one to convince.</p>
+        <p class="lede">Pay a small premium on a Solana memecoin you hold. If it crashes 80% and stays down for 6 hours, you get 80% of what you insured back, automatically. No claim form, no one to convince.</p>
         <div class="hero-note">
           <div><b id="hero-prem">from 3.12%</b>premium for 7 days</div>
           <div><b>80%</b>of what you insured, paid on a rug</div>
@@ -303,7 +303,7 @@ function sideExplain() {
       <li><b>We check the coin</b> against CoinGecko: age, liquidity, holders, mint and freeze rights. Obvious rugs are refused.</li>
       <li><b>You choose an amount</b> up to what you hold, max $1,000. The pool locks your full payout straight away.</li>
       <li><b>Cover starts an hour later</b> and runs for 7 days.</li>
-      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything.</li>
+      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything. A rug means the coin falls 80% more than the memecoin market, so a market-wide crash isn't a rug.</li>
     </ol>
   </div>`;
 }
@@ -485,8 +485,8 @@ async function buyCover(btn) {
 async function renderPool() {
   app.innerHTML = `
     <div class="page-head">
-      <h1>Back the pool. Earn the premiums.</h1>
-      <p class="lede">Your USDC backs every cover sold. Covers that end without a rug pay you. When a covered coin rugs, the reserve pays first, then backers share the rest.</p>
+      <h1>Back the pool. Earn the premiums, carry the risk.</h1>
+      <p class="lede">Your USDC backs every cover sold. You earn only from premiums on covers that end without a rug, never from new deposits. When a covered coin rugs, the reserve pays first, then backers take the loss. You can lose money.</p>
     </div>
     <div class="grid-2">
       <div id="pool-ledger"><div class="sheet"><div class="skeleton"></div></div></div>
@@ -508,6 +508,7 @@ async function drawPool() {
         <tr><td>Reserve<small>half of every fee, pays rugs first</small></td><td>${usd(p.reserve)}</td></tr>
         <tr class="sum"><td>In the pool</td><td>${usd(p.capacity)}</td></tr>
         <tr><td>Locked behind live covers<small>${p.activeCovers} cover${p.activeCovers === 1 ? "" : "s"} running</small></td><td>${usd(p.locked)}</td></tr>
+        <tr><td>Every live payout already in the vault?<small>checked from Solana, not promised</small></td><td class="${p.locked <= p.capacity ? "" : "carmine"}">${p.locked <= p.capacity ? "Yes" : "No"}</td></tr>
         <tr><td>Premiums collected</td><td>${usd(p.totalPremiums)}</td></tr>
         <tr><td>Paid out on rugs<small>${p.rugsPaid} claim${p.rugsPaid === 1 ? "" : "s"}</small></td><td class="carmine">${usd(p.totalPaid)}</td></tr>
       </table>
@@ -520,7 +521,7 @@ async function drawPool() {
 
   const form = $("#pool-form");
   if (!state.wallet) {
-    form.innerHTML = `<div class="empty"><h3>Connect to back the pool</h3><p>Deposit test USDC and watch premiums come in.</p><button class="btn btn-ink" id="cw">Connect wallet</button></div>`;
+    form.innerHTML = `<div class="empty"><h3>Connect to back the pool</h3><p>Deposit test USDC to back covers. You earn premiums when coins don't rug and lose money when they do.</p><button class="btn btn-ink" id="cw">Connect wallet</button></div>`;
     $("#cw").onclick = connect;
     $("#pool-me").innerHTML = poolExplain();
     return;
@@ -588,7 +589,9 @@ function poolExplain() {
   return `<h3>Where each premium goes</h3>
   <div class="split" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="split-legend"><div><b>90%</b>to backers</div><div><b>5%</b>to the reserve</div><div><b>5%</b>Rug Shield fee</div></div>
-  <p class="muted" style="font-size:14.5px;margin:16px 0 0">Every cover's full payout is locked the moment it's sold, so a trader is always paid. Deposits stay in for at least 7 days, as long as one cover, so nobody can take premiums and leave before the risk is over.</p>`;
+  <p class="muted" style="font-size:14.5px;margin:16px 0 0">Every cover's full payout is locked the moment it's sold, so a trader is always paid. Deposits stay in for at least 7 days, as long as one cover, so nobody can take premiums and leave before the risk is over.</p>
+  <h3 style="margin-top:22px">Not a yield scheme</h3>
+  <p class="muted" style="font-size:14.5px;margin:8px 0 0">There's no promised return. Backer earnings come only from premiums traders paid for cover that ended without a rug. Payouts come only from money already locked in the vault, never from the next depositor. If covered coins rug, backers lose money. Every number here is read from the program onchain.</p>`;
 }
 
 // ======================================================================
@@ -680,7 +683,7 @@ async function renderHow() {
     <p class="lede">Insurance that settles itself. A coin either crashed or it didn't, and CoinGecko's onchain prices decide which. Here is everything the program enforces.</p></div>
 
     <div class="outcomes">
-      <div class="sheet outcome"><h2>If the coin rugs</h2><p>Its price stays ${pct(cfg.triggerDropBps)} or more below your start price for ${dur(cfg.sustainSecs)}. The pool sends you ${pct(cfg.payoutBps)} of what you insured. The reserve pays first, then backers.</p><div class="stamp carmine">RUGGED<small>PAID</small></div></div>
+      <div class="sheet outcome"><h2>If the coin rugs</h2><p>Its price stays ${pct(cfg.triggerDropBps)} or more below your start price for ${dur(cfg.sustainSecs)}, beyond whatever the whole memecoin market did. The pool sends you ${pct(cfg.payoutBps)} of what you insured. The reserve pays first, then backers.</p><div class="stamp carmine">RUGGED<small>PAID</small></div></div>
       <div class="sheet outcome"><h2>If it doesn't</h2><p>Cover ends after ${dur(cfg.coverSecs)}. Backers keep the premium and Rug Shield keeps ${pct(cfg.feeBps)} of it. You can buy cover again.</p><div class="stamp faded">EXPIRED<small>NO CLAIM</small></div></div>
     </div>
 
@@ -697,6 +700,8 @@ async function renderHow() {
           <li><span><b>No dev self-cover.</b> The wallet that created a coin can't insure it.</span></li>
           <li><span><b>Every payout is backed.</b> The full amount is locked when cover is sold. One coin can use at most ${pct(cfg.coinCapBps)} of the pool, and selling stops at ${pct(cfg.maxUtilBps)}.</span></li>
           <li><span><b>Backers can't run early.</b> Deposits stay in ${dur(cfg.backerLockSecs)}, and withdrawals already count any rug being confirmed.</span></li>
+          <li><span><b>Rugs, not market crashes.</b> If the whole memecoin market falls, your rug line falls with it. The market is the median move of BONK, WIF, POPCAT, FARTCOIN, PENGU and TRUMP on CoinGecko since you bought cover. Market down 30%? Your coin has to fall 86%, not 80%. A market that's flat or up changes nothing.</span></li>
+          <li><span><b>No promised returns.</b> Backers earn only from premiums on covers that ended without a rug, and pay for rugs. Nobody is paid from someone else's deposit.</span></li>
         </ol>
       </div>
       <div class="sheet">
