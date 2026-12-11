@@ -303,7 +303,7 @@ function sideExplain() {
       <li><b>We check the coin</b> against CoinGecko: age, liquidity, holders, mint and freeze rights. Obvious rugs are refused.</li>
       <li><b>You choose an amount</b> up to what you hold, max $1,000. The pool locks your full payout straight away.</li>
       <li><b>Cover starts an hour later</b> and runs for 7 days.</li>
-      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything. A rug means the coin falls 80% more than the memecoin market, so a market-wide crash isn't a rug.</li>
+      <li><b>If the coin rugs</b>, 80% of what you insured lands in your wallet. You don't have to do anything. A rug means the coin falls 80% more than the memecoin market, so a market-wide crash isn't a rug. The covered coins go to the pool as salvage.</li>
     </ol>
   </div>`;
 }
@@ -406,12 +406,13 @@ function drawBuy() {
       <div class="range-ends"><span>$10</span><span>${usd0(max)}</span></div>
       <div id="summary"></div>
       <button class="btn btn-ink btn-big" id="buy">Buy cover</button>
-      <p class="fine">Keep the coin in this wallet. If you sell before a rug, you're paid only for what you still hold. The premium isn't refunded.</p>
+      <p class="fine">Keep the coin in this wallet. If you sell before a rug, you're paid only for what you still hold. The premium isn't refunded. Your wallet will ask you to let the pool move these coins: it only can if a rug is paid, when they go to the pool as salvage, like an insurer keeping a written-off car.</p>
     </div>`;
   const slider = $("#slider");
   const update = () => {
     state.insureValue = Number(slider.value);
     $("#amt").textContent = usd0(state.insureValue);
+    slider.style.setProperty("--fill", `${((slider.value - slider.min) / Math.max(1, slider.max - slider.min)) * 100}%`);
     drawSummary();
   };
   slider.oninput = update;
@@ -696,7 +697,8 @@ async function renderHow() {
           <li><span><b>Cover starts after ${dur(cfg.waitSecs)}.</b> You can't insure a coin that's already falling.</span></li>
           <li><span><b>The coin must pass the checks.</b> At least 24 hours old, $25k liquidity, top 10 wallets holding 50% or less, no mint or freeze rights, not a honeypot, not up 100% in 6 hours.</span></li>
           <li><span><b>The start price can't be pumped.</b> It's the lower of the live price and the 6-hour average.</span></li>
-          <li><span><b>You insure what you hold, once.</b> Up to ${usd0(cfg.maxCoverUsdc)} per wallet per coin, checked onchain. Sell before a rug and you're paid only for what's left.</span></li>
+          <li><span><b>You insure what you hold, once.</b> From $10 up to ${usd0(cfg.maxCoverUsdc)} per wallet per coin, checked onchain. Sell before a rug and you're paid only for what's left.</span></li>
+          <li><span><b>Salvage.</b> When a rug is paid, the covered coins move from your wallet to the pool, like an insurer keeping a written-off car. If a dead coin ever comes back, that value goes to backers, not to someone already paid. Until then the coins stay yours and you can sell them any time.</span></li>
           <li><span><b>No dev self-cover.</b> The wallet that created a coin can't insure it.</span></li>
           <li><span><b>Every payout is backed.</b> The full amount is locked when cover is sold. One coin can use at most ${pct(cfg.coinCapBps)} of the pool, and selling stops at ${pct(cfg.maxUtilBps)}.</span></li>
           <li><span><b>Backers can't run early.</b> Deposits stay in ${dur(cfg.backerLockSecs)}, and withdrawals already count any rug being confirmed.</span></li>

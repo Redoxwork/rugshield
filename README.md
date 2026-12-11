@@ -46,6 +46,11 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 
 Rug Shield covers rugs, not market-wide crashes. The keeper measures the memecoin market as the median price move of BONK, WIF, POPCAT, FARTCOIN, PENGU and TRUMP (CoinGecko onchain prices) since the cover was bought. If the market is down, the coin's price is divided by the market's move before it's checked against the 80% line, so the coin has to fall 80% *more than the market* (market down 30% → coin must fall 86%). A flat or rising market changes nothing. If fewer than 3 basket prices are available, no adjustment is made. Code: `lib/market.mjs`.
 
+## Salvage and minimum cover
+
+- **Salvage.** Buying cover approves the pool (a program PDA) to move the covered coins. It can only use that approval inside `trigger_rug`: when a rug is paid, the covered coins move to a pool-owned account, like an insurer keeping a written-off car. The payout is only for coins the pool actually receives, so nobody can keep both the payout and coins that might recover.
+- **Minimum cover is $10** (`MIN_COVER_USDC`), enforced by the program. Below that, the premium doesn't pay for running the cover.
+
 ## Why this isn't a Ponzi
 
 - **No promised return.** Backers earn only from premiums on covers that ended without a rug.

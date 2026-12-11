@@ -10,7 +10,7 @@
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
-use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, Transfer};
+use anchor_spl::token::{self, Approve, Mint, MintTo, Token, TokenAccount, Transfer};
 
 declare_id!("Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD");
 
@@ -22,6 +22,8 @@ const KEEPER_DEAD_GRACE: i64 = 2 * 24 * 3600;
 const USDC_DECIMALS: u8 = 6;
 const FAUCET_USDC: u64 = 1_000 * 1_000_000; // 1,000 test USDC per call
 const MAX_MIRROR_FAUCET: u64 = 1_000_000_000_000_000_000; // per call cap (raw units)
+/// Smallest cover anyone can buy: $10. Below that the premium can't pay for running it.
+pub const MIN_COVER_USDC: u64 = 10 * 1_000_000;
 
 pub const STATUS_ACTIVE: u8 = 0;
 pub const STATUS_PAID: u8 = 1;
@@ -191,7 +193,7 @@ pub mod rug_shield {
         let cfg = pool.cfg;
         let now = Clock::get()?.unix_timestamp;
 
-        require!(args.insured_value > 0, RugError::BadAmount);
+        require!(args.insured_value >= MIN_COVER_USDC, RugError::CoverTooSmall);
         require!(args.insured_value <= cfg.max_cover_usdc, RugError::CoverTooBig);
         require!(args.token_amount > 0, RugError::BadAmount);
         // One wallet can't insure the same tokens twice, or more than the per-wallet max.
@@ -205,6 +207,22 @@ pub mod rug_shield {
         holder.bump = ctx.bumps.holder;
         holder.tokens_covered = covered_after;
         holder.insured_value = insured_after;
+
+        // Salvage: the trader lets the pool take the covered coins if it pays a rug,
+        // like an insurer keeping a written-off car. Approval covers every live cover
+        // this wallet holds on this coin. Coins stay in the trader's wallet until then.
+        token::approve(
+            CpiContext::new(
+                ctx.accounts.token_program.key(),
+                Approve {
+                    to: ctx.accounts.owner_mirror.to_account_info(),
+                    delegate: ctx.accounts.pool.to_account_info(),
+                    authority: ctx.accounts.owner.to_account_info(),
+                },
+            ),
+            covered_after,
+        )?;
+        let pool = &mut ctx.accounts.pool;
         require!(args.start_price > 0.0, RugError::BadPrice);
         require!(
             args.quote_ts <= now && now - args.quote_ts <= 120,
@@ -334,15 +352,34 @@ pub mod rug_shield {
         require!(now - cover.below_since >= cover.sustain_secs, RugError::NotSustained);
 
         // Pay only for tokens still held: sold before the rug = didn't lose = not paid.
-        let held = token_balance(&ctx.accounts.owner_mirror, &cover.mirror_mint, &cover.owner);
+        // And pay only for tokens the pool can take as salvage, so a trader can't keep
+        // both the payout and coins that might come back.
+        let (held, delegated) = token_balance(&ctx.accounts.owner_mirror, &cover.mirror_mint, &cover.owner, &pool.key());
         let covered_total = holder.tokens_covered.max(1);
         let held_covered = held.min(covered_total);
-        let pay = mul_div(cover.payout, held_covered, covered_total)?;
+        let this_cover_tokens = mul_div(cover.token_amount, held_covered, covered_total)?;
+        let salvage = this_cover_tokens.min(delegated);
+        let pay = mul_div(cover.payout, salvage, cover.token_amount.max(1))?;
 
         let from_reserve = pay.min(pool.reserve);
         let from_backers = pay - from_reserve;
         require!(from_backers <= pool.backer_assets, RugError::Math);
 
+        if salvage > 0 {
+            let seeds: &[&[u8]] = &[V, b"pool", &[pool.bump]];
+            token::transfer(
+                CpiContext::new_with_signer(
+                    ctx.accounts.token_program.key(),
+                    Transfer {
+                        from: ctx.accounts.owner_mirror.to_account_info(),
+                        to: ctx.accounts.salvage_vault.to_account_info(),
+                        authority: pool.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                salvage,
+            )?;
+        }
         if pay > 0 {
             let seeds: &[&[u8]] = &[V, b"pool", &[pool.bump]];
             token::transfer(
@@ -375,6 +412,7 @@ pub mod rug_shield {
             id: cover.id,
             owner: cover.owner,
             payout: pay,
+            salvaged: salvage,
             last_price: cover.last_price,
         });
         Ok(())
@@ -416,16 +454,20 @@ fn mul_div(a: u64, b: u64, c: u64) -> Result<u64> {
     u64::try_from(r).map_err(|_| error!(RugError::Math))
 }
 
-/// Balance of `owner`'s token account for `mint`, or 0 if it was closed / doesn't match.
-fn token_balance(acc: &UncheckedAccount, mint: &Pubkey, owner: &Pubkey) -> u64 {
+/// (balance, amount the pool may move) of `owner`'s token account for `mint`;
+/// (0, 0) if it was closed / doesn't match.
+fn token_balance(acc: &UncheckedAccount, mint: &Pubkey, owner: &Pubkey, pool: &Pubkey) -> (u64, u64) {
     if acc.owner != &anchor_spl::token::ID || acc.data_is_empty() {
-        return 0;
+        return (0, 0);
     }
     let data = acc.try_borrow_data();
-    let Ok(data) = data else { return 0 };
+    let Ok(data) = data else { return (0, 0) };
     match TokenAccount::try_deserialize(&mut &data[..]) {
-        Ok(t) if t.mint == *mint && t.owner == *owner => t.amount,
-        _ => 0,
+        Ok(t) if t.mint == *mint && t.owner == *owner => {
+            let delegated = if t.delegate == Some(*pool).into() { t.delegated_amount.min(t.amount) } else { 0 };
+            (t.amount, delegated)
+        }
+        _ => (0, 0),
     }
 }
 
@@ -762,7 +804,7 @@ pub struct BuyCover<'info> {
     pub holder: Box<Account<'info, Holder>>,
     #[account(seeds = [V, b"mirror", args.mainnet_mint.as_ref()], bump)]
     pub mirror_mint: Box<Account<'info, Mint>>,
-    #[account(token::mint = mirror_mint, token::authority = owner)]
+    #[account(mut, token::mint = mirror_mint, token::authority = owner)]
     pub owner_mirror: Box<Account<'info, TokenAccount>>,
     #[account(mut, token::mint = pool.usdc_mint, token::authority = owner)]
     pub owner_usdc: Box<Account<'info, TokenAccount>>,
@@ -784,7 +826,7 @@ pub struct KeeperCover<'info> {
 
 #[derive(Accounts)]
 pub struct TriggerRug<'info> {
-    #[account(address = pool.keeper @ RugError::NotKeeper)]
+    #[account(mut, address = pool.keeper @ RugError::NotKeeper)]
     pub keeper: Signer<'info>,
     #[account(mut, seeds = [V, b"pool"], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
@@ -796,9 +838,18 @@ pub struct TriggerRug<'info> {
         mut, seeds = [V, b"holder", cover.owner.as_ref(), cover.mainnet_mint.as_ref()], bump = holder.bump
     )]
     pub holder: Box<Account<'info, Holder>>,
-    /// CHECK: trader's mirror-token ATA; read-only balance check (may be closed).
-    #[account(address = anchor_spl::associated_token::get_associated_token_address(&cover.owner, &cover.mirror_mint))]
+    /// CHECK: trader's mirror-token ATA; balance check + salvage transfer (may be closed).
+    #[account(mut, address = anchor_spl::associated_token::get_associated_token_address(&cover.owner, &cover.mirror_mint))]
     pub owner_mirror: UncheckedAccount<'info>,
+    #[account(address = cover.mirror_mint)]
+    pub mirror_mint: Box<Account<'info, Mint>>,
+    /// Pool-owned account that keeps salvaged coins.
+    #[account(
+        init_if_needed, payer = keeper,
+        associated_token::mint = mirror_mint,
+        associated_token::authority = pool
+    )]
+    pub salvage_vault: Box<Account<'info, TokenAccount>>,
     #[account(
         mut,
         associated_token::mint = pool.usdc_mint,
@@ -808,6 +859,8 @@ pub struct TriggerRug<'info> {
     #[account(mut, address = pool.vault)]
     pub vault: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -848,6 +901,7 @@ pub struct RugPaid {
     pub id: u64,
     pub owner: Pubkey,
     pub payout: u64,
+    pub salvaged: u64,
     pub last_price: f64,
 }
 
@@ -893,4 +947,6 @@ pub enum RugError {
     Locked,
     #[msg("Unknown risk tier")]
     BadTier,
+    #[msg("Minimum cover is $10")]
+    CoverTooSmall,
 }

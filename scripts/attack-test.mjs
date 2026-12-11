@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { Keypair, Transaction, SystemProgram, PublicKey } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync, createTransferInstruction, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
+import { getAssociatedTokenAddressSync, createTransferInstruction, createAssociatedTokenAccountIdempotentInstruction, createRevokeInstruction } from "@solana/spl-token";
 import BN from "bn.js";
 import {
   anchor, getProgram, poolPda, usdcMintPda, mirrorPda, vaultPda, positionPda, coverPda, coinPda, holderPda,
@@ -14,6 +14,7 @@ import { LIVE_CONFIG, PROVISIONAL_RUG_RATES } from "../lib/config.mjs";
 
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const POPCAT = "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr";
 const load = (p) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 const admin = load(`${os.homedir()}/.config/solana/id.json`);
 const { connection, keeper, program: kp } = ctx();
@@ -74,13 +75,13 @@ await setCfg({ waitSecs: new BN(0), sustainSecs: new BN(5) });
 // 1. Double-insuring the same tokens
 {
   const a = await newTrader();
-  const info = await giveCoin(a, WIF, 600);
-  await buyDirect(a, WIF, 500, info.startPrice);
-  check("first $500 WIF cover on $600 held", true);
-  await expectFail("insure the same WIF again ($500 more on $600 held)", () => buyDirect(a, WIF, 500, info.startPrice), "enough");
-  await giveCoin(a, WIF, 2000);
-  await buyDirect(a, WIF, 500, info.startPrice);
-  await expectFail("go past $1,000 per wallet per coin", () => buyDirect(a, WIF, 100, info.startPrice), "maximum");
+  const info = await giveCoin(a, POPCAT, 600);
+  await buyDirect(a, POPCAT, 500, info.startPrice);
+  check("first $500 POPCAT cover on $600 held", true);
+  await expectFail("insure the same POPCAT again ($500 more on $600 held)", () => buyDirect(a, POPCAT, 500, info.startPrice), "enough");
+  await giveCoin(a, POPCAT, 2000);
+  await buyDirect(a, POPCAT, 500, info.startPrice);
+  await expectFail("go past $1,000 per wallet per coin", () => buyDirect(a, POPCAT, 100, info.startPrice), "maximum");
 }
 
 // 2. Buy cover, sell 75% of the coin, then it rugs
@@ -106,6 +107,33 @@ await setCfg({ waitSecs: new BN(0), sustainSecs: new BN(5) });
   const got = (await usdc(b.t.publicKey)) - before;
   const c = await kp.account.cover.fetch(coverPda(id));
   check("sold 75% before rug → paid only 25%", Math.abs(got - 100) < 0.5, `(full payout would be $400, got $${got.toFixed(2)})`);
+  const left = BigInt((await connection.getTokenAccountBalance(from)).value.amount);
+  const salvaged = BigInt((await connection.getTokenAccountBalance(getAssociatedTokenAddressSync(mirror, pool, true))).value.amount);
+  check("salvage: the paid-for coins moved to the pool", left === 0n && salvaged >= bal - (bal * 3n) / 4n, `(trader left with ${left}, pool salvage holds ${salvaged})`);
+}
+
+// 2b. Paid, then try to keep the coins: revoke the pool's approval before the rug
+{
+  const r = await newTrader();
+  const info = await giveCoin(r, BONK, 300);
+  await buyDirect(r, BONK, 200, info.startPrice);
+  const acct = getAssociatedTokenAddressSync(mirrorPda(BONK), r.t.publicKey);
+  await r.p.provider.sendAndConfirm(new Transaction().add(createRevokeInstruction(acct, r.t.publicKey)));
+  const before = await usdc(r.t.publicKey);
+  process.env.DEMO_CRASH = BONK;
+  await runKeeper(() => {});
+  await sleep(7000);
+  await runKeeper(() => {});
+  process.env.DEMO_CRASH = "";
+  const got = (await usdc(r.t.publicKey)) - before;
+  check("revoke salvage approval → no payout (can't keep coins and cash)", got < 0.01, `(got $${got.toFixed(2)})`);
+}
+
+// 2c. Minimum cover
+{
+  const m = await newTrader();
+  const info = await giveCoin(m, WIF, 50);
+  await expectFail("buy a $5 cover (minimum is $10)", () => buyDirect(m, WIF, 5, info.startPrice), "Minimum");
 }
 
 // 3. Backer deposits and runs before covers end
@@ -120,11 +148,11 @@ await setCfg({ waitSecs: new BN(0), sustainSecs: new BN(5) });
 {
   await setCfg({ waitSecs: new BN(0), sustainSecs: new BN(1), coverSecs: new BN(2) });
   const e = await newTrader();
-  const info = await giveCoin(e, WIF, 600);
-  await buyDirect(e, WIF, 500, info.startPrice);
+  const info = await giveCoin(e, POPCAT, 600);
+  await buyDirect(e, POPCAT, 500, info.startPrice);
   await sleep(6000);
   await runKeeper(() => {});
-  const h = await kp.account.holder.fetch(holderPda(e.t.publicKey, WIF));
+  const h = await kp.account.holder.fetch(holderPda(e.t.publicKey, POPCAT));
   check("expired cover frees the wallet to insure again", h.tokensCovered.isZero() && h.insuredValue.isZero());
 }
 
