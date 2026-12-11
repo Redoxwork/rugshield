@@ -308,7 +308,9 @@ input[type="range"]:focus-visible { outline: 2px solid var(--violet); outline-of
 }
 
 /* live pool strip on the home page */
-.ledger-strip { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: -24px 0 56px; }
+.ledger-strip { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: -24px 0 10px; }
+.sim-note { font-size: 13px; color: var(--ink-2); margin: 0 0 48px; }
+.sim-note a { color: var(--violet); }
 .ledger-strip > div { padding: 18px 20px; border-left: 1px solid var(--rule); }
 .ledger-strip > div:first-child { border-left: 0; padding-left: 0; }
 .ledger-strip b { display: block; font-family: var(--typed); font-size: 24px; line-height: 1.2; }

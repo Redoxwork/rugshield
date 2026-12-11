@@ -51,6 +51,10 @@ Rug Shield covers rugs, not market-wide crashes. The keeper measures the memecoi
 - **Salvage.** Buying cover approves the pool (a program PDA) to move the covered coins. It can only use that approval inside `trigger_rug`: when a rug is paid, the covered coins move to a pool-owned account, like an insurer keeping a written-off car. The payout is only for coins the pool actually receives, so nobody can keep both the payout and coins that might recover.
 - **Minimum cover is $10** (`MIN_COVER_USDC`), enforced by the program. Below that, the premium doesn't pay for running the cover.
 
+## Devnet demo data
+
+The numbers on the live devnet site are test money. Most of the activity (backers, ~100 covers across risk classes, a handful of paid rugs) comes from `scripts/devnet-sim.mjs`. The rugs are simulated with the keeper's `DEMO_CRASH` mode on big coins (BONK, PENGU, POPCAT) that did not actually rug.
+
 ## Why this isn't a Ponzi
 
 - **No promised return.** Backers earn only from premiums on covers that ended without a rug.

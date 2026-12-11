@@ -254,6 +254,7 @@ function renderInsure() {
       <div><b>–</b><span>in the pool</span></div><div><b>–</b><span>covers sold</span></div>
       <div><b>–</b><span>live right now</span></div><div><b>–</b><span>paid out on rugs</span></div>
     </div>
+    <p class="sim-note">Devnet demo with test USDC. Most of this activity comes from a scripted simulation, and the rugs were simulated with the keeper's demo crash mode, not real coins rugging. <a href="https://github.com/Redoxwork/rugshield/blob/main/scripts/devnet-sim.mjs" target="_blank" rel="noopener">See the script</a>.</p>
 
     <div class="grid-2">
       <div>
