@@ -354,7 +354,8 @@ h2 { font-stretch: 100%; letter-spacing: -0.03em; }
 
 .form-line input { border-bottom-color: var(--rule); }
 .form-line input:focus { border-bottom-color: var(--violet); }
-.picks button { text-decoration: none; border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; margin: 0 2px; font-size: 13px; }
+.picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.picks button { text-decoration: none; border: 1px solid var(--rule); border-radius: 999px; padding: 5px 13px; font-size: 13px; }
 .picks button:hover { border-color: var(--violet); color: var(--violet); }
 .box { border-radius: 50%; border: 0; background: rgba(198, 255, 61, .14); color: var(--violet); }
 .class-stamp { color: var(--violet); }

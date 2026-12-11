@@ -263,7 +263,7 @@ function renderInsure() {
             <label><span class="lbl">Token address (Solana)</span><input id="mint" placeholder="Paste the coin's mint address" autocomplete="off" spellcheck="false" /></label>
             <button class="btn btn-ink" type="submit">Check coin</button>
           </form>
-          <div class="picks">Or try ${QUICK.map((q, i) => `<button data-m="${q.m}">${q.s}</button>`).reduce((acc, b, i, arr) => acc + (i === 0 ? "" : i === arr.length - 1 ? " or " : ", ") + b, "")}</div>
+          <div class="picks">Try ${QUICK.map((q) => `<button data-m="${q.m}">${q.s}</button>`).join("")}</div>
         </div>
         <div id="coin-area"></div>
       </div>
