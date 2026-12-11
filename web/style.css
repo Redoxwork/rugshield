@@ -270,7 +270,7 @@ input[type="range"]:focus-visible { outline: 2px solid var(--violet); outline-of
 .section > h2 { margin-bottom: 18px; }
 .outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
 .outcome { position: relative; overflow: hidden; min-height: 180px; }
-.outcome p { color: var(--ink-2); margin: 8px 0 0; max-width: 24em; font-size: 15.5px; }
+.outcome p { color: var(--ink-2); margin: 8px 0 0; max-width: min(24em, calc(100% - 150px)); font-size: 15.5px; }
 .outcome .stamp { top: auto; bottom: 22px; right: 22px; font-size: 18px; }
 
 /* ---------- toast ---------- */
