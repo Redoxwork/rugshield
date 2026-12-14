@@ -79,8 +79,10 @@ const pools = await samplePools();
 console.log(`sampled ${pools.length} Solana pools`);
 if (!pools.length) {
   // Megafilter is Analyst-only: a Demo key gets nothing here. Keep the current rates.
-  console.error("No pools sampled (Megafilter needs the Analyst key). Nothing published.");
-  process.exit(1);
+  // Megafilter is Analyst-only. With a free Demo key, skip cleanly so the
+  // weekly job doesn't show as failed; the current onchain rates stay as they are.
+  console.log("::notice::No pools sampled (Megafilter needs the CoinGecko Analyst key). Skipped, current rates unchanged.");
+  process.exit(0);
 }
 
 const stats = TIERS.map(() => ({ n: 0, rugs: 0 }));
