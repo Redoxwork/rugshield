@@ -6,6 +6,13 @@ on:
   schedule:
     - cron: "17 3 * * 1" # Mondays 03:17 UTC
   workflow_dispatch:
+    inputs:
+      pages:
+        description: "Megafilter pages per age band (20 pools each)"
+        default: "8"
+      vol_pages:
+        description: "Extra volume-sorted pages for the 30+ day bands"
+        default: "4"
 
 permissions:
   contents: write
@@ -13,7 +20,7 @@ permissions:
 jobs:
   rates:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,6 +32,8 @@ jobs:
           CG_API_KEY: ${{ secrets.CG_API_KEY }}
           KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
           RPC_URL: ${{ secrets.RPC_URL }}
+          BT_PAGES: ${{ inputs.pages || '8' }}
+          BT_VOL_PAGES: ${{ inputs.vol_pages || '4' }}
         run: node scripts/backtest.mjs --write
       - name: Commit the new numbers for the How It Works page
         run: |

@@ -28,17 +28,20 @@ if (!process.env.CG_API_KEY) {
 }
 
 // 1. Sample pools across age bands (so every tier gets entries), dead pools included.
+// Newest-first pages catch dead and quiet pools; volume-sorted pages on the older bands add the
+// liquid coins the Established/Solid tiers need (those were empty with newest-first alone).
 async function samplePools() {
   const bands = [[8, 15], [15, 31], [31, 61], [61, 120]];
   const pages = Number(process.env.BT_PAGES || 8);
+  const volPages = Number(process.env.BT_VOL_PAGES || 4);
   const pools = new Map();
-  for (const [minD, maxD] of bands) {
-    for (let page = 1; page <= pages; page++) {
+  const pass = async (minD, maxD, sort, n) => {
+    for (let page = 1; page <= n; page++) {
       const q = new URLSearchParams({
         networks: "solana",
         pool_created_hour_min: String(minD * 24),
         pool_created_hour_max: String(maxD * 24),
-        sort: "pool_created_at_desc",
+        sort,
         page: String(page),
       });
       const r = await cg(`/pools/megafilter?${q}`).catch((e) => (console.error(e.message), null));
@@ -47,6 +50,10 @@ async function samplePools() {
       for (const p of data) pools.set(p.attributes.address, p);
       if (data.length < 20) break;
     }
+  };
+  for (const [minD, maxD] of bands) {
+    await pass(minD, maxD, "pool_created_at_desc", pages);
+    if (minD >= 31) await pass(minD, maxD, "h24_volume_usd_desc", volPages);
   }
   return [...pools.values()];
 }
@@ -86,20 +93,22 @@ if (!pools.length) {
 }
 
 const stats = TIERS.map(() => ({ n: 0, rugs: 0 }));
+const skipped = { tooRecent: 0, noCandles: 0, noEntryPrice: 0, lowVolume: 0 };
 const examples = [];
 for (const p of pools) {
   const a = p.attributes;
   const created = Math.floor(Date.parse(a.pool_created_at) / 1000);
   for (const d of ENTRY_AGES_D) {
     const entryT = created + d * 24 * H;
-    if (entryT + WAIT + COVER + SUSTAIN > now) continue;
+    if (entryT + WAIT + COVER + SUSTAIN > now) { skipped.tooRecent++; continue; }
     const before = entryT + WAIT + COVER + SUSTAIN + H;
     const o = await cg(`/networks/solana/pools/${a.address}/ohlcv/hour?aggregate=1&limit=230&before_timestamp=${before}&currency=usd&token=base`).catch(() => null);
     await sleep(PACE);
     const candles = (o?.data?.attributes?.ohlcv_list || []).map((c) => ({ t: c[0], c: Number(c[4]), v: Number(c[5]) })).sort((x, y) => x.t - y.t);
-    if (candles.length < 3) continue;
+    if (candles.length < 3) { skipped.noCandles++; continue; }
     const r = replay(candles, entryT);
-    if (!r || r.vol24 < MIN_VOL24) continue;
+    if (!r) { skipped.noEntryPrice++; continue; }
+    if (r.vol24 < MIN_VOL24) { skipped.lowVolume++; continue; }
     const tier = classifyTier(d, r.vol24);
     stats[tier].n++;
     if (r.rug) {
@@ -112,25 +121,32 @@ for (const p of pools) {
 
 // 3. Smooth, price, report.
 const payout = LIVE_CONFIG.payoutBps / 10_000, margin = LIVE_CONFIG.marginBps / 10_000;
-const tiers = TIERS.map((t, i) => {
+const priced = (rate) => Math.min(LIVE_CONFIG.maxPremiumBps, Math.max(LIVE_CONFIG.minPremiumBps, Math.floor(rate * payout * margin * 10_000))) / 10_000;
+const smoothed = TIERS.map((t, i) => {
   const { n, rugs } = stats[i];
   const prior = PROVISIONAL_RUG_RATES[i] / 10_000;
-  const rate = (rugs + PRIOR_WEIGHT * prior) / (n + PRIOR_WEIGHT);
-  const premium = Math.min(LIVE_CONFIG.maxPremiumBps, Math.max(LIVE_CONFIG.minPremiumBps, Math.floor(rate * payout * margin * 10_000))) / 10_000;
-  return { tier: i, name: t.name, rule: t.rule, n, rugs, raw: n ? rugs / n : null, rate, premium };
+  return (rugs + PRIOR_WEIGHT * prior) / (n + PRIOR_WEIGHT);
+});
+// Tiers are ordered safest → riskiest. A riskier tier never prices below a safer one: if a thin
+// sample says otherwise (e.g. Fresh had no rugs by luck), it takes the safer tier's rate.
+for (let i = 1; i < smoothed.length; i++) smoothed[i] = Math.max(smoothed[i], smoothed[i - 1]);
+const tiers = TIERS.map((t, i) => {
+  const { n, rugs } = stats[i];
+  return { tier: i, name: t.name, rule: t.rule, n, rugs, raw: n ? rugs / n : null, rate: smoothed[i], premium: priced(smoothed[i]) };
 });
 const out = {
   at: new Date().toISOString(),
   pools: pools.length,
   entries: stats.reduce((s, x) => s + x.n, 0),
   rugs: stats.reduce((s, x) => s + x.rugs, 0),
+  skipped,
   tiers,
   examples,
   formula: "premium = rug rate × 80% payout × 1.3 margin (2% floor, 30% cap)",
-  note: "Solana pools 8–120 days old from CoinGecko Megafilter, dead pools included. Cover replayed at pool ages 1–60 days with hourly OHLCV. Rates smoothed toward a conservative prior.",
+  note: "Solana pools 8–120 days old from CoinGecko Megafilter, dead pools included. Cover replayed at pool ages 1–60 days with hourly OHLCV. Rates smoothed toward a conservative prior; a riskier tier never prices below a safer one.",
 };
 fs.writeFileSync(new URL("../web/public/backtest.json", import.meta.url), JSON.stringify(out, null, 2));
-console.log("\n");
+console.log("\nskipped entries:", skipped);
 console.table(tiers.map((t) => ({ tier: t.name, coins: t.n, rugs: t.rugs, raw: t.raw == null ? "-" : (t.raw * 100).toFixed(1) + "%", rate: (t.rate * 100).toFixed(1) + "%", premium: (t.premium * 100).toFixed(2) + "%" })));
 
 // 4. Publish onchain: the program re-derives premiums from these rates with the same formula.
