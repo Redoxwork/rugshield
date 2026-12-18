@@ -1,0 +1,64 @@
+{
+  "at": "2026-12-18T08:48:25.184Z",
+  "pools": 635,
+  "entries": 40,
+  "rugs": 2,
+  "tiers": [
+    {
+      "tier": 0,
+      "name": "Established",
+      "rule": "30+ days old, $250k+ daily volume",
+      "n": 0,
+      "rugs": 0,
+      "raw": null,
+      "rate": 0.03,
+      "premium": 0.0312
+    },
+    {
+      "tier": 1,
+      "name": "Solid",
+      "rule": "7+ days old, $50k+ daily volume",
+      "n": 0,
+      "rugs": 0,
+      "raw": null,
+      "rate": 0.06,
+      "premium": 0.0624
+    },
+    {
+      "tier": 2,
+      "name": "Young",
+      "rule": "under 7 days old or under $50k daily volume",
+      "n": 18,
+      "rugs": 2,
+      "raw": 0.1111111111111111,
+      "rate": 0.11578947368421054,
+      "premium": 0.1204
+    },
+    {
+      "tier": 3,
+      "name": "Fresh",
+      "rule": "under 7 days old and under $50k daily volume",
+      "n": 22,
+      "rugs": 0,
+      "raw": 0,
+      "rate": 0.09523809523809523,
+      "premium": 0.099
+    }
+  ],
+  "examples": [
+    {
+      "name": "q/acc / SOL",
+      "tier": "Young",
+      "ageDays": 1,
+      "drop": "-88%"
+    },
+    {
+      "name": "q/acc / SOL",
+      "tier": "Young",
+      "ageDays": 3,
+      "drop": "-87%"
+    }
+  ],
+  "formula": "premium = rug rate × 80% payout × 1.3 margin (2% floor, 30% cap)",
+  "note": "Solana pools 8–120 days old from CoinGecko Megafilter, dead pools included. Cover replayed at pool ages 1–60 days with hourly OHLCV. Rates smoothed toward a conservative prior."
+}
