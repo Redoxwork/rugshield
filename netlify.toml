@@ -10,3 +10,10 @@
 [functions]
   node_bundler = "esbuild"
   included_files = ["lib/idl.json"]
+
+# The site now lives on Vercel. Send every old rugshield.netlify.app link there.
+[[redirects]]
+  from = "/*"
+  to = "https://rugshield-sand.vercel.app/:splat"
+  status = 301
+  force = true
