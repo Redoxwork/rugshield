@@ -8,6 +8,8 @@ Backers deposit USDC into a protection pool and earn premiums. Traders pay about
 
 ## Live on devnet
 
+**Site:** https://rugshield-sand.vercel.app (moved from rugshield.netlify.app after Netlify paused the free team on 19 Dec 2026)
+
 | | |
 |---|---|
 | Program | `Bqg2geqVPCwcETbHxPx5Yc6k2TPj14i8Z37ZrM5wBqBD` |
