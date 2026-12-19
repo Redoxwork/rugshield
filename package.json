@@ -7,7 +7,7 @@
     "build": "vite build web --outDir ../dist --emptyOutDir && npm run build:server",
     "keeper": "node scripts/keeper.mjs",
     "setup": "node scripts/setup-pool.mjs",
-    "build:server": "esbuild lib/api-handler.mjs --bundle --platform=node --format=esm --target=node22 --outfile=build/server.bundle.mjs --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\""
+    "build:server": "esbuild lib/api-handler.mjs --bundle --platform=node --format=esm --target=node22 --outfile=build/server.bundle.mjs --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url); import { fileURLToPath as __fu } from 'url'; import { dirname as __dn } from 'path'; const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);\""
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
