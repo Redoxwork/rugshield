@@ -1,7 +1,7 @@
 // Vercel entry for every /api/* route (vercel.json rewrites /api/<route> to /api/router?__r=<route>).
 // Same handler the Netlify function used, so the site behaves the same on both hosts.
 let handlerPromise;
-const loadHandler = () => (handlerPromise ??= import("../lib/api-handler.mjs").then((m) => m.handle));
+const loadHandler = () => (handlerPromise ??= import("../build/server.bundle.mjs").then((m) => m.handle));
 
 async function run(req) {
   let handle;

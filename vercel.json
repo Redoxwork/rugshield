@@ -1,8 +1,8 @@
 {
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npx vite build web --outDir ../dist --emptyOutDir",
+  "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [{ "source": "/api/:path*", "destination": "/api/router?__r=:path*" }],
-  "functions": { "api/router.mjs": { "maxDuration": 30, "includeFiles": "lib/**" } }
+  "functions": { "api/router.mjs": { "maxDuration": 30, "includeFiles": "{build,lib}/**" } }
 }
