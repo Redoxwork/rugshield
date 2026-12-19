@@ -105,12 +105,15 @@ node scripts/keeper.mjs --loop 60
 
 Add repo secrets `CG_API_KEY`, `KEEPER_SECRET` (and optionally `RPC_URL`), then run **Sync rug rates** once from the Actions tab. After that it runs every Monday.
 
-## Deploy (Netlify)
+## Deploy
 
-1. Push this repo to GitHub (Netlify ignores `keeper-keypair.json` and `.env`; never commit them).
-2. Import it in Netlify. `netlify.toml` already sets the build and functions.
-3. Environment variables: `CG_API_KEY` (Demo or Analyst key), `KEEPER_SECRET` (the JSON array from `keeper-keypair.json`), optionally `RPC_URL` (a Helius devnet URL avoids public-RPC rate limits).
-4. The `keeper` function runs every 15 minutes automatically.
+**Vercel (current):** import the repo in Vercel. `vercel.json` sets the build, the output folder and the `/api/*` function, so there's nothing to configure except the environment variables below.
+
+**Netlify:** `netlify.toml` still works the same way (pushes that only change `backtest.json` don't trigger a deploy).
+
+Environment variables on either host: `CG_API_KEY` (Demo or Analyst key), `KEEPER_SECRET` (the JSON array from `keeper-keypair.json`), optionally `RPC_URL` (a Helius devnet URL avoids public-RPC rate limits). Never commit `keeper-keypair.json` or `.env`.
+
+**Keeper:** the 15-minute keeper runs as the **Keeper** workflow in GitHub Actions (`.github/workflows/keeper.yml`), using the same repo secrets as the rate sync. It no longer runs on the site host.
 
 ## Scripts
 

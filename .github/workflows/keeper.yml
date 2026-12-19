@@ -1,0 +1,30 @@
+name: Keeper
+
+# Checks every live cover against CoinGecko every 15 minutes and pays out confirmed rugs.
+# Runs here instead of as a hosted scheduled function, so the site's host isn't billed for it.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keeper
+  cancel-in-progress: false
+
+jobs:
+  keeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run one keeper pass
+        env:
+          KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+          RPC_URL: ${{ secrets.RPC_URL }}
+        run: node scripts/keeper.mjs
