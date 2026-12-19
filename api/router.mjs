@@ -1,5 +1,9 @@
 // Vercel entry for every /api/* route (vercel.json rewrites /api/<route> to /api/router?__r=<route>).
 // Same handler the Netlify function used, so the site behaves the same on both hosts.
+// A stray background rejection (e.g. an RPC call that loses a race) must not kill the function.
+process.on("unhandledRejection", (e) => console.error("unhandledRejection", e));
+process.on("uncaughtException", (e) => console.error("uncaughtException", e));
+
 let handlerPromise;
 const loadHandler = () => (handlerPromise ??= import("../build/server.bundle.mjs").then((m) => m.handle));
 
